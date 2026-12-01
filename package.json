@@ -6,14 +6,14 @@
   "scripts": {
     "dev": "concurrently -k -n backend,admin -c blue,magenta \"npm run server:dev\" \"npm run admin:dev\"",
     "admin:dev": "vite",
-    "build": "vite build",
+    "build": "vite build && cd backend && npm install --include=dev --no-audit --no-fund && npm run build",
     "lint": "oxlint",
     "preview": "vite preview",
     "server:dev": "npm --prefix backend run dev",
     "server:build": "npm --prefix backend run build",
     "server:start": "npm --prefix backend run start",
     "start": "node backend/dist/server.js",
-    "build:all": "npm run build && npm --prefix backend run build"
+    "build:all": "npm run build"
   },
   "dependencies": {
     "lucide-react": "^1.52.0",
