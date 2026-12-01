@@ -1,4 +1,5 @@
 import { Request } from 'express';
+import { BankDetailsData, GstDetailsData, ShopAddressData } from '../utils/business-profile';
 
 export interface UserResponse {
   id: string;
@@ -6,6 +7,12 @@ export interface UserResponse {
   email: string;
   phone: string;
   role: string;
+  city?: string;
+  agentRole?: string;
+  shopAddress?: ShopAddressData | null;
+  gstDetails?: GstDetailsData | null;
+  panNumber?: string;
+  bankDetails?: BankDetailsData | null;
   createdAt: Date;
   updatedAt: Date;
 }

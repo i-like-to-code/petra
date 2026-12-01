@@ -235,7 +235,7 @@ export class AgentService {
     const orderNumbers = new Set(mappedOrders.map((o: any) => o.orderNumber));
     const cleanLeads = mappedLeads.filter((l: any) => {
       if (l.notes && l.notes.includes('Online Order #')) {
-        const match = l.notes.match(/Online Order #(PC-\d+)/);
+        const match = l.notes.match(/Online Order #((?:PC-\d+)|(?:\d{10,}))/);
         if (match && orderNumbers.has(match[1])) return false;
       }
       return true;

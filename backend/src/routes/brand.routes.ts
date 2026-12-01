@@ -93,5 +93,18 @@ adminRouter.post('/', async (req: Request, res: Response) => {
   }
 });
 
+// Delete brand
+adminRouter.delete('/:id', async (req: Request, res: Response) => {
+  try {
+    const success = await brandService.deleteBrand(req.params.id);
+    if (!success) {
+      return res.status(404).json({ success: false, message: 'Brand not found' });
+    }
+    res.json({ success: true, message: 'Brand deleted successfully' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 export default router;
 export { adminRouter as adminBrandRoutes };

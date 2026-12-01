@@ -28,19 +28,18 @@ export default function ReportsPanel({
 
   // Secondary Category View Filter: 'all' | 'brands' | 'types' | 'regions'
   const [viewFilter, setViewFilter] = useState('all');
-
-  // Helper to parse dates
-  const parseDate = (d) => {
-    if (!d) return new Date();
-    const parsed = new Date(d);
-    return isNaN(parsed.getTime()) ? new Date() : parsed;
-  };
+  const [nowMs] = useState(() => Date.now());
 
   const timeframeLabel = timeFilter === 'week' ? 'This Week' : timeFilter === 'month' ? 'This Month' : timeFilter === 'year' ? 'This Year' : 'All Time';
 
   // Dynamic calculations for the selected timeframe
   const analyticsData = useMemo(() => {
-    const now = new Date('2026-10-17T12:00:00'); // Align with current system date
+    const now = new Date(nowMs);
+    const parseDate = (d) => {
+      if (!d) return new Date(nowMs);
+      const parsed = new Date(d);
+      return isNaN(parsed.getTime()) ? new Date(nowMs) : parsed;
+    };
 
     // 1. Filter orders matching timeframe
     const matchedOrders = orders.filter(ord => {
@@ -253,11 +252,11 @@ export default function ReportsPanel({
       avgPricePerBag: 412,
       growthRate: timeFilter === 'week' ? '+14.2%' : timeFilter === 'month' ? '+18.5%' : '+26.8%',
     };
-  }, [timeFilter, orders, products]);
+  }, [timeFilter, orders, products, nowMs]);
 
   // Export Analytics Summary CSV
   const handleDownloadReport = () => {
-    const filename = `Petra_Cements_Analytics_${timeFilter.toUpperCase()}_2026.csv`;
+    const filename = `Petra_Cements_Analytics_${timeFilter.toUpperCase()}_${new Date(nowMs).getFullYear()}.csv`;
     const headers = ['Category', 'Item / Grade', 'Volume Share (%)', 'Bags Sold', 'Metric Tonnes', 'Revenue (INR)'];
     
     const brandRows = analyticsData.brandStats.map(b => [

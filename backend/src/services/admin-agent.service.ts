@@ -5,6 +5,11 @@ import { cityService } from './city.service';
 import { Lead, ILead } from '../models/lead.model';
 import { Commission, ICommission } from '../models/commission.model';
 import { AgentLocation, IAgentLocation } from '../models/agent-location.model';
+import {
+  applyBusinessProfileUpdates,
+  BusinessProfilePayload,
+  serializeBusinessProfile,
+} from '../utils/business-profile';
 
 // Error with an HTTP status; the error middleware returns it to the client
 const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
@@ -220,6 +225,9 @@ export class AdminAgentService {
         { email: new RegExp(filter.search, 'i') },
         { city: new RegExp(filter.search, 'i') },
         { currentSite: new RegExp(filter.search, 'i') },
+        { 'shopAddress.shopName': new RegExp(filter.search, 'i') },
+        { 'gstDetails.gstNumber': new RegExp(filter.search, 'i') },
+        { panNumber: new RegExp(filter.search, 'i') },
       ];
     }
 
@@ -247,6 +255,7 @@ export class AdminAgentService {
           currentSite: ag.currentSite || 'Active Project Site',
           dailyVisits: ag.dailyVisits || 0,
           rating: ag.rating || 4.8,
+          ...serializeBusinessProfile(ag),
           leadsCount,
           convertedCount,
           totalEarned,
@@ -261,16 +270,18 @@ export class AdminAgentService {
   /**
    * Create a new field agent
    */
-  async createAgent(data: {
-    fullName: string;
-    email: string;
-    phone: string;
-    city?: string;
-    agentRole?: string;
-    currentSite?: string;
-    status?: string;
-    password?: string;
-  }) {
+  async createAgent(
+    data: {
+      fullName: string;
+      email: string;
+      phone: string;
+      city?: string;
+      agentRole?: string;
+      currentSite?: string;
+      status?: string;
+      password?: string;
+    } & BusinessProfilePayload
+  ) {
     if (!data.fullName || !data.email || !data.phone) {
       throw new Error('Full name, email, and phone are required');
     }
@@ -279,6 +290,14 @@ export class AdminAgentService {
     if (existingUser) {
       throw new Error(`Agent with email ${data.email} already exists`);
     }
+
+    const businessDraft: {
+      shopAddress?: any;
+      gstDetails?: any;
+      panNumber?: string;
+      bankDetails?: any;
+    } = {};
+    applyBusinessProfileUpdates(businessDraft, data);
 
     // Agents must cover a city from the managed list; orders from that city earn them commission
     const assignedCity = await this.resolveFreeCity(data.city || '');
@@ -297,6 +316,7 @@ export class AdminAgentService {
       dailyVisits: 0,
       rating: 4.8,
       passwordHash: defaultPasswordHash,
+      ...businessDraft,
     });
 
     return {
@@ -310,6 +330,7 @@ export class AdminAgentService {
       currentSite: newAgent.currentSite,
       dailyVisits: newAgent.dailyVisits,
       rating: newAgent.rating,
+      ...serializeBusinessProfile(newAgent),
       createdAt: newAgent.createdAt,
     };
   }
@@ -354,7 +375,7 @@ export class AdminAgentService {
       currentSite?: string;
       city?: string;
       agentRole?: string;
-    }
+    } & BusinessProfilePayload
   ) {
     const agent = await User.findOne({ _id: id, role: 'agent' });
     if (!agent) {
@@ -394,6 +415,8 @@ export class AdminAgentService {
       }
     }
     if (data.agentRole) agent.agentRole = data.agentRole;
+
+    applyBusinessProfileUpdates(agent, data);
 
     await agent.save();
     return this.sanitizeAgent(agent);
@@ -452,6 +475,7 @@ export class AdminAgentService {
       agentRole: agent.agentRole || 'Field Sales Agent',
       status: agent.status || 'Active On Site',
       currentSite: agent.currentSite || '',
+      ...serializeBusinessProfile(agent),
       createdAt: agent.createdAt,
     };
   }

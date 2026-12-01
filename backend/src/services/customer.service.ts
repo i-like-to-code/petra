@@ -29,7 +29,7 @@ export class CustomerService {
    */
   async getAllCustomers(): Promise<any[]> {
     // 1. Fetch all real registered users with role 'user' or 'customer'
-    const registeredUsers = await User.find({ role: { $in: ['user', 'customer'] } }).sort({ createdAt: -1 });
+    const registeredUsers = await User.find({ role: { $in: ['user', 'customer'] }, isDeleted: { $ne: true } }).sort({ createdAt: -1 });
 
     // 2. Fetch all real orders
     const allOrders = await Order.find().sort({ createdAt: -1 });
@@ -60,6 +60,11 @@ export class CustomerService {
       const ordersCount = userOrders.length;
       const numericSpent = userOrders.reduce((sum: number, o: any) => sum + (Number(o.totalAmount) || 0), 0);
       
+      const totalQuantity = userOrders.reduce(
+        (sum: number, o: any) => sum + (o.items || []).reduce((q: number, i: any) => q + (Number(i.quantity) || 0), 0),
+        0
+      );
+
       const latestOrder = userOrders[0];
       const location = latestOrder?.shippingAddress?.city || u.city || 'Tamil Nadu';
       const fullAddress = latestOrder?.shippingAddress ? 
@@ -82,6 +87,7 @@ export class CustomerService {
         location,
         fullAddress,
         ordersCount,
+        totalQuantity,
         spent: numericSpent > 0 ? `₹${numericSpent.toLocaleString('en-IN')}` : '₹0',
         numericSpent,
         status: 'Active',

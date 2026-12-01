@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
+  ArrowLeft,
+  EyeOff,
   Users, 
   UserCheck, 
   MapPin, 
@@ -21,6 +23,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import adminApi from '../services/api';
+import ConfirmModal from './ConfirmModal';
 import AgentDetailsModal from './AgentDetailsModal';
 import WithdrawalsPanel from './WithdrawalsPanel';
 
@@ -61,6 +64,8 @@ export default function AgentsPanel() {
     status: 'Active On Site',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [showAddPassword, setShowAddPassword] = useState(false);
   // View / Edit agent modal: { id, mode: 'view' | 'edit' } or null
   const [agentModal, setAgentModal] = useState(null);
 
@@ -108,11 +113,15 @@ export default function AgentsPanel() {
 
   // Filter Agents
   const filteredAgents = agents.filter((ag) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      ag.fullName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      ag.fullName?.toLowerCase().includes(q) ||
       ag.phone?.includes(searchQuery) ||
-      ag.currentSite?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ag.city?.toLowerCase().includes(searchQuery.toLowerCase());
+      ag.currentSite?.toLowerCase().includes(q) ||
+      ag.city?.toLowerCase().includes(q) ||
+      ag.shopAddress?.shopName?.toLowerCase().includes(q) ||
+      ag.gstDetails?.gstNumber?.toLowerCase().includes(q) ||
+      ag.panNumber?.toLowerCase().includes(q);
 
     const matchesCity = selectedCity === 'All Cities' || ag.city === selectedCity;
     const matchesStatus = selectedStatus === 'All' || ag.status === selectedStatus;
@@ -166,22 +175,27 @@ export default function AgentsPanel() {
   };
 
   // Handle Delete Agent
-  const handleDeleteAgent = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to remove agent "${name}" from field operations?`)) {
-      return;
-    }
-
-    try {
-      const res = await adminApi.deleteAgent(id);
-      if (res?.success) {
-        setAgents((prev) => prev.filter((a) => a.id !== id));
-        loadData();
-      } else {
-        alert(res?.error || 'Failed to remove agent');
+  const handleDeleteAgent = (id, name) => {
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${name}?`,
+      itemName: name,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          const res = await adminApi.deleteAgent(id);
+          if (res?.success) {
+            setAgents((prev) => prev.filter((a) => a.id !== id));
+            loadData();
+          } else {
+            alert(res?.error || 'Failed to remove agent');
+          }
+        } catch (err) {
+          alert(err.message || 'Error removing agent');
+        }
+        setConfirmDialog(null);
       }
-    } catch (err) {
-      alert(err.message || 'Error removing agent');
-    }
+    });
   };
 
   // Handle Update Agent Status
@@ -239,6 +253,234 @@ export default function AgentsPanel() {
       alert('Error approving commission');
     }
   };
+
+
+  // FULL PAGE VIEW: AGENT PROFILE & COMMISSIONS
+  if (agentModal) {
+    return (
+      <AgentDetailsModal
+        key={`${agentModal.id}-${agentModal.mode}`}
+        agentId={agentModal.id}
+        initialMode={agentModal.mode}
+        cityOptions={cityOptions}
+        cityHolder={cityHolder}
+        onClose={() => setAgentModal(null)}
+        onSaved={loadData}
+      />
+    );
+  }
+
+  // FULL PAGE VIEW: REGISTER FIELD AGENT
+  if (isAddModalOpen) {
+    return (
+      <div className="fullpage-panel">
+        <div className="fullpage-topbar">
+          <button
+            type="button"
+            onClick={() => setIsAddModalOpen(false)}
+            className="fullpage-back-btn"
+          >
+            <ArrowLeft size={18} />
+            <span>Back to Field Agents Roster</span>
+          </button>
+        </div>
+
+        <div className="fullpage-card">
+          <div className="fullpage-card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '34px', height: '34px', borderRadius: '8px', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}>
+                <Users size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Register New Field Sales Agent
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  Onboard a new field representative and assign an exclusive delivery territory
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreateAgent}>
+            <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                  Agent Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Ramesh Kumar"
+                  value={newAgent.fullName}
+                  onChange={(e) => setNewAgent({ ...newAgent, fullName: e.target.value })}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '18px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                    Email Address (Login Username) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="agent@petracement.com"
+                    value={newAgent.email}
+                    onChange={(e) => setNewAgent({ ...newAgent, email: e.target.value })}
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', boxSizing: 'border-box' }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                    Agent uses this email to log in to the field portal
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                    Phone Number (SMS & WhatsApp) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="+91 98765 43210"
+                    value={newAgent.phone}
+                    onChange={(e) => setNewAgent({ ...newAgent, phone: e.target.value })}
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', boxSizing: 'border-box' }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                    Direct dispatch communications & customer handoffs
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '18px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                    Portal Login Password *
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showAddPassword ? 'text' : 'password'}
+                      required
+                      placeholder="e.g. agent123"
+                      value={newAgent.password || ''}
+                      onChange={(e) => setNewAgent({ ...newAgent, password: e.target.value })}
+                      style={{ width: '100%', padding: '12px 45px 12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', boxSizing: 'border-box' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAddPassword(!showAddPassword)}
+                      style={{
+                        position: 'absolute',
+                        right: '12px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        padding: '4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                      aria-label={showAddPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showAddPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                    Default initial password is 'agent123'. Toggle eye icon to view/verify.
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                    Assigned Exclusive City *
+                  </label>
+                  <select
+                    required
+                    value={newAgent.city}
+                    onChange={(e) => setNewAgent({ ...newAgent, city: e.target.value })}
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', fontWeight: 700, boxSizing: 'border-box' }}
+                  >
+                    <option value="" disabled>Select delivery territory</option>
+                    {cityOptions.map((c) => {
+                      const holder = cityHolder[c.toLowerCase()];
+                      return (
+                        <option key={c} value={c} disabled={!!holder}>
+                          {holder ? `${c} (Already assigned to ${holder.fullName})` : c}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                    One agent per city. Orders in this city are auto-routed to this agent.
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                  Current Project Site / Depot Assignment (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Metro Rail Phase 2 Guindy Site, TIDEL Park, Anna Nagar Depot, etc."
+                  value={newAgent.currentSite}
+                  onChange={(e) => setNewAgent({ ...newAgent, currentSite: e.target.value })}
+                  style={{ width: '100%', padding: '12px 14px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.92rem', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ background: '#f0fdf4', padding: '14px 18px', borderRadius: '10px', border: '1px solid #bbf7d0', fontSize: '0.85rem', color: '#166534', lineHeight: 1.5 }}>
+                <strong>Automated Commission Routing:</strong> When an order is placed with delivery destination in <strong>{newAgent.city || 'the selected city'}</strong>, it automatically routes through this agent and credits their commission wallet at the rate defined in Cities &amp; Commission.
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                style={{
+                  padding: '11px 22px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{
+                  padding: '11px 26px',
+                  borderRadius: '8px',
+                  background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
+                }}
+              >
+                <Users size={16} />
+                <span>{submitting ? 'Registering Agent...' : 'Register Field Agent'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -469,6 +711,22 @@ export default function AgentsPanel() {
                             <div>
                               <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a' }}>{ag.fullName}</div>
                               <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{ag.agentRole}</span>
+                              {(ag.bankDetails?.accountNumber || ag.gstDetails?.gstNumber || ag.panNumber || ag.shopAddress?.addressLine1) && (
+                                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
+                                  {ag.shopAddress?.addressLine1 && (
+                                    <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#fff7ed', color: '#c2410c' }}>Shop</span>
+                                  )}
+                                  {ag.gstDetails?.gstNumber && (
+                                    <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8' }}>GST</span>
+                                  )}
+                                  {ag.panNumber && (
+                                    <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#f5f3ff', color: '#6d28d9' }}>PAN</span>
+                                  )}
+                                  {ag.bankDetails?.accountNumber && (
+                                    <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#dcfce7', color: '#15803d' }}>Bank</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -888,267 +1146,18 @@ export default function AgentsPanel() {
         </div>
       )}
 
-      {/* MODAL: REGISTER NEW FIELD AGENT */}
-      {agentModal && (
-        <AgentDetailsModal
-          key={`${agentModal.id}-${agentModal.mode}`}
-          agentId={agentModal.id}
-          initialMode={agentModal.mode}
-          cityOptions={cityOptions}
-          cityHolder={cityHolder}
-          onClose={() => setAgentModal(null)}
-          onSaved={loadData}
+            {/* Centered Confirmation Modal */}
+      {confirmDialog && (
+        <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
         />
-      )}
-
-      {isAddModalOpen && (
-        <div 
-          className="modal-overlay" 
-          onClick={() => {
-            setIsAddModalOpen(false);
-          }}
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(6px)',
-            WebkitBackdropFilter: 'blur(6px)',
-            zIndex: 99999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            animation: 'fadeIn 0.2s ease-out'
-          }}
-        >
-          <div 
-            className="modal-card" 
-            onClick={(e) => e.stopPropagation()} 
-            style={{ 
-              maxWidth: '540px', 
-              width: '100%', 
-              backgroundColor: '#ffffff', 
-              borderRadius: '16px', 
-              overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
-              border: '1px solid #cbd5e1',
-              maxHeight: '90vh',
-              display: 'flex',
-              flexDirection: 'column',
-              position: 'relative',
-              zIndex: 100000
-            }}
-          >
-            {/* Header */}
-            <div 
-              className="modal-header" 
-              style={{ 
-                padding: '18px 24px', 
-                borderBottom: '1px solid #e2e8f0', 
-                display: 'flex', 
-                justifyContent: 'space-between', 
-                alignItems: 'center',
-                backgroundColor: '#f8fafc'
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Users size={20} style={{ color: '#dc2626' }} />
-                  Register New Field Sales Agent
-                </h3>
-                <span style={{ fontSize: '0.8rem', color: '#64748b', display: 'block', marginTop: '2px' }}>
-                  Provision mobile credentials & territory order routing
-                </span>
-              </div>
-              <button 
-                type="button"
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                }}
-                style={{ 
-                  background: '#f1f5f9', 
-                  border: '1px solid #cbd5e1', 
-                  borderRadius: '8px', 
-                  color: '#475569', 
-                  cursor: 'pointer', 
-                  padding: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-                title="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleCreateAgent} style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Agent Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Senthil Nathan"
-                    value={newAgent.fullName}
-                    onChange={(e) => setNewAgent({ ...newAgent, fullName: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.9rem' }}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Email Address (Login ID) *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="agent@petracement.com"
-                      value={newAgent.email}
-                      onChange={(e) => setNewAgent({ ...newAgent, email: e.target.value })}
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.9rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Phone Number *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="+91 98401 23456"
-                      value={newAgent.phone}
-                      onChange={(e) => setNewAgent({ ...newAgent, phone: e.target.value })}
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.9rem' }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Mobile App Password *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. agent123"
-                      value={newAgent.password || 'agent123'}
-                      onChange={(e) => setNewAgent({ ...newAgent, password: e.target.value })}
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.9rem' }}
-                    />
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '3px' }}>
-                      Password for agent mobile app login
-                    </span>
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Assigned City *
-                    </label>
-                    <select
-                      required
-                      value={newAgent.city}
-                      onChange={(e) => setNewAgent({ ...newAgent, city: e.target.value })}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
-                        color: '#0f172a',
-                        fontSize: '0.9rem',
-                        fontWeight: 700
-                      }}
-                    >
-                      <option value="" disabled>Select a city</option>
-                      {cityOptions.map((c) => {
-                        const holder = cityHolder[c.toLowerCase()];
-                        return (
-                          <option key={c} value={c} disabled={!!holder}>
-                            {holder ? `${c} (assigned to ${holder.fullName})` : c}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '3px' }}>
-                      One agent per city. Cities that already have an agent are unavailable. Add cities under Cities &amp; Commission.
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Assigned Site / Project Location (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Metro Rail Phase 2 Guindy Site, TIDEL Park, Anna Nagar Site, etc."
-                    value={newAgent.currentSite}
-                    onChange={(e) => setNewAgent({ ...newAgent, currentSite: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', background: '#ffffff', border: '1px solid #cbd5e1', color: '#0f172a', fontSize: '0.9rem' }}
-                  />
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block', marginTop: '3px' }}>
-                    Type specific construction site, project, or depot manually
-                  </span>
-                </div>
-
-                <div style={{ background: '#f0fdf4', padding: '12px 14px', borderRadius: '8px', border: '1px solid #bbf7d0', fontSize: '0.8rem', color: '#166534', lineHeight: 1.5 }}>
-                  <strong>Order routing:</strong> Orders delivered to <strong>{newAgent.city || 'the selected city'}</strong> are assigned to this agent, who earns the commission set under Cities &amp; Commission.
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAddModalOpen(false);
-                  }}
-                  style={{
-                    padding: '9px 18px',
-                    borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#475569',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-quick-action"
-                  disabled={submitting}
-                  style={{
-                    padding: '9px 20px',
-                    borderRadius: '8px',
-                    background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    border: 'none',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  <Users size={16} />
-                  <span>{submitting ? 'Registering...' : 'Register Field Agent'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
     </div>
   );

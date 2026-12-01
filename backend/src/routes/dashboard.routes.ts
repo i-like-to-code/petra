@@ -40,6 +40,7 @@ router.get('/stats', async (req, res, next) => {
       success: true,
       data: {
         todaySales: formatINR(todaySales),
+        todayOrders: todaysOrders.length,
         totalOrders,
         activeCustomers: totalCustomers,
         totalProducts,

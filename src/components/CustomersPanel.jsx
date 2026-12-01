@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import ConfirmModal from './ConfirmModal';
 import { 
+  ArrowLeft,
   Users, 
   Search, 
   Plus, 
@@ -31,6 +33,22 @@ export default function CustomersPanel({
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+
+  const handleDeleteCustomer = (id, name) => {
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${name}?`,
+      itemName: name,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: () => {
+        if (onDeleteCustomer) {
+          onDeleteCustomer(id);
+        }
+        setConfirmDialog(null);
+      }
+    });
+  };
 
   // Extract unique locations for filtering
   const uniqueLocations = Array.from(new Set(
@@ -67,6 +85,15 @@ export default function CustomersPanel({
         setTimeout(() => setIsRefreshing(false), 400);
       }
     }
+  };
+
+  const formatDay = (dateStr) => {
+    const d = new Date(dateStr);
+    return !dateStr || isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const formatTime = (dateStr) => {
+    const d = new Date(dateStr);
+    return !dateStr || isNaN(d.getTime()) ? '' : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   };
 
   const formatDate = (dateStr) => {
@@ -270,14 +297,17 @@ export default function CustomersPanel({
       {/* Customers Desktop Table */}
       <div className="web-card" style={{ padding: '0', overflow: 'hidden' }}>
         <div className="table-responsive">
-          <table className="web-table">
+          <table className="web-table customers-table">
             <thead>
               <tr>
-                <th style={{ paddingLeft: '20px' }}>Customer Name & Account</th>
-                <th>Contact Details</th>
-                <th>Location Hub</th>
-                <th>Registered Date</th>
-                <th>Orders Fulfilled</th>
+                <th style={{ paddingLeft: '20px' }}>S.No</th>
+                <th>Date</th>
+                <th>Name</th>
+                <th>Contact</th>
+                <th>Details</th>
+                <th>Location</th>
+                <th>Orders</th>
+                <th>Quantity</th>
                 <th>Total Purchases</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'center', paddingRight: '20px' }}>Actions</th>
@@ -286,17 +316,26 @@ export default function CustomersPanel({
             <tbody>
               {filteredCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
                     <Users size={36} style={{ margin: '0 auto 10px', color: '#cbd5e1', display: 'block' }} />
                     <div style={{ fontWeight: 700, fontSize: '1rem', color: '#334155' }}>No customers found</div>
                     <div style={{ fontSize: '0.85rem' }}>Try clearing your search query or registering a new customer.</div>
                   </td>
                 </tr>
               ) : (
-                filteredCustomers.map(cust => (
+                filteredCustomers.map((cust, index) => (
                   <tr key={cust.id || cust._id}>
+                    {/* S.No */}
+                    <td style={{ paddingLeft: '20px', fontWeight: 700, color: '#64748b' }}>{index + 1}</td>
+
+                    {/* Date Registered */}
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ fontSize: '0.82rem', color: '#334155', fontWeight: 700 }}>{formatDay(cust.createdAt)}</div>
+                      <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '2px' }}>{formatTime(cust.createdAt)}</div>
+                    </td>
+
                     {/* Customer & Avatar */}
-                    <td style={{ paddingLeft: '20px' }}>
+                    <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <div 
                           className="user-avatar-badge" 
@@ -330,23 +369,6 @@ export default function CustomersPanel({
                     {/* Contact Details */}
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        {cust.email && (
-                          <a 
-                            href={`mailto:${cust.email}`}
-                            style={{ 
-                              display: 'flex', 
-                              alignItems: 'center', 
-                              gap: '6px', 
-                              fontSize: '0.82rem', 
-                              color: '#334155', 
-                              textDecoration: 'none',
-                              fontWeight: 600
-                            }}
-                          >
-                            <Mail size={13} style={{ color: '#dc2626' }} />
-                            <span>{cust.email}</span>
-                          </a>
-                        )}
                         {cust.phone && (
                           <a 
                             href={`tel:${cust.phone}`}
@@ -367,6 +389,30 @@ export default function CustomersPanel({
                       </div>
                     </td>
 
+                    {/* Details */}
+                    <td style={{ minWidth: '190px', maxWidth: '230px' }}>
+                      {cust.email && (
+                          <a 
+                            href={`mailto:${cust.email}`}
+                            style={{ 
+                              display: 'flex', 
+                              alignItems: 'center', 
+                              gap: '6px', 
+                              fontSize: '0.82rem', 
+                              color: '#334155', 
+                              textDecoration: 'none',
+                              fontWeight: 600
+                            }}
+                          >
+                            <Mail size={13} style={{ color: '#dc2626' }} />
+                            <span>{cust.email}</span>
+                          </a>
+                        )}
+                      <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
+                        {cust.fullAddress || '—'}
+                      </div>
+                    </td>
+
                     {/* Location Hub */}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: '#334155', fontSize: '0.88rem' }}>
@@ -375,15 +421,7 @@ export default function CustomersPanel({
                       </div>
                     </td>
 
-                    {/* Date Registered */}
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>
-                        <Calendar size={13} style={{ color: '#64748b' }} />
-                        <span>{formatDate(cust.createdAt)}</span>
-                      </div>
-                    </td>
-
-                    {/* Orders Fulfilled */}
+                    {/* Orders */}
                     <td>
                       {Number(cust.ordersCount) > 0 ? (
                         <span 
@@ -394,16 +432,22 @@ export default function CustomersPanel({
                             fontSize: '0.82rem',
                             padding: '4px 10px',
                             borderRadius: '12px',
+                            whiteSpace: 'nowrap',
                             border: '1px solid #bfdbfe'
                           }}
                         >
                           {cust.ordersCount} orders
                         </span>
                       ) : (
-                        <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontStyle: 'italic' }}>
-                          0 orders (New)
+                        <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontStyle: 'italic', whiteSpace: 'nowrap' }}>
+                          0 orders
                         </span>
                       )}
+                    </td>
+
+                    {/* Quantity */}
+                    <td style={{ fontWeight: 700, color: '#334155' }}>
+                      {Number(cust.totalQuantity) > 0 ? `${cust.totalQuantity} bags` : '—'}
                     </td>
 
                     {/* Total Purchases */}
@@ -467,7 +511,7 @@ export default function CustomersPanel({
                             padding: '6px' 
                           }}
                           title="Delete Customer"
-                          onClick={() => onDeleteCustomer && onDeleteCustomer(cust.id || cust._id)}
+                          onClick={() => handleDeleteCustomer(cust.id || cust._id, cust.name)}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -760,6 +804,20 @@ export default function CustomersPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Centered Confirmation Modal */}
+      {confirmDialog && (
+        <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
+        />
       )}
     </div>
   );

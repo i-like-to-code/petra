@@ -21,24 +21,61 @@ export interface IShippingAddress {
   longitude?: number;
 }
 
+export interface IOrderReview {
+  rating: number;
+  comment?: string;
+  reviewedAt: Date;
+}
+
+export interface IPaymentProof {
+  utr: string;
+  screenshot?: string; // data URL of the payment screenshot
+  status: 'submitted' | 'verified' | 'rejected';
+  submittedAt: Date;
+  reviewedAt?: Date | null;
+  rejectReason?: string;
+}
+
+export interface IRazorpayInfo {
+  orderId?: string; // Razorpay order_xxx created for this order
+  paymentId?: string; // pay_xxx of the successful payment
+  method?: string; // upi / card / netbanking / wallet ...
+  amountPaise?: number;
+  status?: 'created' | 'paid';
+  paidAt?: Date | null;
+}
+
 export interface IOrder extends Document {
   _id: mongoose.Types.ObjectId;
   orderNumber: string;
   user: mongoose.Types.ObjectId;
   items: IOrderItem[];
   shippingAddress: IShippingAddress;
-  paymentMethod: 'cod' | 'online' | 'bank_transfer';
-  paymentStatus: 'pending' | 'partial' | 'paid' | 'failed';
+  paymentMethod: 'cod' | 'online' | 'bank_transfer' | 'upi' | 'netbanking' | 'credit_card' | 'razorpay';
+  paymentStatus: 'pending' | 'partial' | 'paid' | 'failed' | 'refund_pending' | 'refunded';
   orderStatus: 'pending' | 'processing' | 'dispatched' | 'delivered' | 'cancelled';
   subtotal: number;
   shippingFee: number;
-  totalAmount: number;
+  gstRate?: number; // % applied on top of the product subtotal
+  gstAmount?: number; // rupees
+  totalAmount: number; // subtotal + shippingFee + gstAmount
   isDemo?: boolean;
   notes?: string;
+  cancelReason?: string;
+  cancelledAt?: Date | null;
+  cancelledByRole?: 'customer' | 'agent' | 'admin' | null;
+  cancelledByName?: string;
+  cancelledById?: mongoose.Types.ObjectId | null;
+  refundStatus?: 'none' | 'pending' | 'completed';
+  refundDueAt?: Date | null;
+  paymentProof?: IPaymentProof | null;
+  razorpay?: IRazorpayInfo | null;
   assignedAgent?: mongoose.Types.ObjectId;
   assignedCity?: string;
   estimatedDelivery?: Date | null; // set by admin; shown to the customer as the estimated arrival
+  estimatedDeliveryDays?: number | null; // optional override in days; mobile defaults to Max 2 days when unset
   dispatchStatus?: 'pending_dispatch' | 'assigned_to_agent' | 'accepted_by_agent' | 'out_for_delivery' | 'delivered';
+  review?: IOrderReview | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -93,6 +130,15 @@ const shippingAddressSchema = new Schema<IShippingAddress>(
   { _id: false }
 );
 
+const orderReviewSchema = new Schema<IOrderReview>(
+  {
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    comment: { type: String, trim: true, maxlength: 500, default: '' },
+    reviewedAt: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false }
+);
+
 const orderSchema = new Schema<IOrder>(
   {
     orderNumber: {
@@ -123,13 +169,41 @@ const orderSchema = new Schema<IOrder>(
     },
     paymentMethod: {
       type: String,
-      enum: ['cod', 'online', 'bank_transfer'],
+      enum: ['cod', 'online', 'bank_transfer', 'upi', 'netbanking', 'credit_card', 'razorpay'],
       default: 'cod',
     },
     paymentStatus: {
       type: String,
-      enum: ['pending', 'partial', 'paid', 'failed'],
+      enum: ['pending', 'partial', 'paid', 'failed', 'refund_pending', 'refunded'],
       default: 'pending',
+    },
+    paymentProof: {
+      type: new Schema(
+        {
+          utr: { type: String, trim: true, index: true },
+          screenshot: { type: String, default: '' },
+          status: { type: String, enum: ['submitted', 'verified', 'rejected'], default: 'submitted' },
+          submittedAt: { type: Date, default: Date.now },
+          reviewedAt: { type: Date, default: null },
+          rejectReason: { type: String, default: '' },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    razorpay: {
+      type: new Schema(
+        {
+          orderId: { type: String, trim: true, index: true },
+          paymentId: { type: String, trim: true, index: true },
+          method: { type: String, trim: true },
+          amountPaise: { type: Number },
+          status: { type: String, enum: ['created', 'paid'], default: 'created' },
+          paidAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
     },
     orderStatus: {
       type: String,
@@ -143,6 +217,16 @@ const orderSchema = new Schema<IOrder>(
       min: 0,
     },
     shippingFee: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    gstRate: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    gstAmount: {
       type: Number,
       default: 0,
       min: 0,
@@ -161,6 +245,39 @@ const orderSchema = new Schema<IOrder>(
       type: String,
       trim: true,
     },
+    cancelReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    cancelledByRole: {
+      type: String,
+      enum: ['customer', 'agent', 'admin', null],
+      default: null,
+    },
+    cancelledByName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    cancelledById: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['none', 'pending', 'completed'],
+      default: 'none',
+    },
+    refundDueAt: {
+      type: Date,
+      default: null,
+    },
     assignedAgent: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -175,11 +292,20 @@ const orderSchema = new Schema<IOrder>(
       type: Date,
       default: null,
     },
+    estimatedDeliveryDays: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
     dispatchStatus: {
       type: String,
       enum: ['pending_dispatch', 'assigned_to_agent', 'accepted_by_agent', 'out_for_delivery', 'delivered'],
       default: 'pending_dispatch',
       index: true,
+    },
+    review: {
+      type: orderReviewSchema,
+      default: null,
     },
   },
   {

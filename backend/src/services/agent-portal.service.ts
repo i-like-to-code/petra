@@ -2,8 +2,10 @@ import mongoose from 'mongoose';
 import { User } from '../models/user.model';
 import { Commission } from '../models/commission.model';
 import { Order } from '../models/order.model';
+import { Product } from '../models/product.model';
 import { settingsService } from './settings.service';
 import { withdrawalService } from './withdrawal.service';
+import { serializeBusinessProfile } from '../utils/business-profile';
 
 /**
  * Data for the agent mobile app. Agents only see their own commissions and the orders that earned them;
@@ -19,7 +21,9 @@ export interface AgentCommissionEntry {
   orderNumber: string;
   orderDate: string | null;
   orderStatus: string | null; // pending | processing | dispatched | delivered | cancelled (null if the order record is gone)
-  items: { name: string; quantity: number }[];
+  estimatedDelivery: string | null;
+  estimatedDeliveryDays: number | null;
+  items: { name: string; quantity: number; brand?: string }[];
   totalBags: number;
   commissionType: 'percent' | 'per_bag';
   commissionRate: number;
@@ -50,13 +54,24 @@ export class AgentPortalService {
     const orderNumbers = commissions.map((c) => c.orderId).filter(Boolean);
     const orders = await Order.find(
       { orderNumber: { $in: orderNumbers } },
-      { orderNumber: 1, orderStatus: 1, createdAt: 1, items: 1 } // deliberately no shippingAddress / user / amounts
+      { orderNumber: 1, orderStatus: 1, createdAt: 1, items: 1, estimatedDelivery: 1, estimatedDeliveryDays: 1 } // deliberately no shippingAddress / user / amounts
     );
     const orderByNumber = new Map(orders.map((o) => [o.orderNumber, o]));
 
+    // Brand of each ordered product (order items only snapshot the product name)
+    const productIds = Array.from(
+      new Set(orders.flatMap((o) => (o.items || []).map((i: any) => String(i.product || '')).filter(Boolean)))
+    );
+    const products = productIds.length ? await Product.find({ _id: { $in: productIds } }, { brand: 1 }) : [];
+    const brandByProduct = new Map(products.map((p: any) => [String(p._id), String(p.brand || '')]));
+
     return commissions.map((c) => {
       const order = c.orderId ? orderByNumber.get(c.orderId) : undefined;
-      const items = (order?.items || []).map((i: any) => ({ name: i.name, quantity: i.quantity }));
+      const items = (order?.items || []).map((i: any) => ({
+        name: i.name,
+        quantity: i.quantity,
+        brand: brandByProduct.get(String(i.product || '')) || '',
+      }));
       const payoutStage: PayoutStage =
         c.status === 'Paid' ? 'paid' : c.withdrawalId ? 'requested' : order?.orderStatus === 'delivered' ? 'available' : 'awaiting_delivery';
       return {
@@ -64,6 +79,8 @@ export class AgentPortalService {
         orderNumber: c.orderId || '',
         orderDate: order?.createdAt ? order.createdAt.toISOString() : null,
         orderStatus: order?.orderStatus || null,
+        estimatedDelivery: order?.estimatedDelivery ? order.estimatedDelivery.toISOString() : null,
+        estimatedDeliveryDays: typeof (order as any)?.estimatedDeliveryDays === 'number' ? (order as any).estimatedDeliveryDays : null,
         items,
         totalBags: c.totalBags || items.reduce((sum, i) => sum + (i.quantity || 0), 0),
         commissionType: (c as any).commissionType === 'per_bag' ? 'per_bag' : 'percent',
@@ -117,6 +134,7 @@ export class AgentPortalService {
         city: agent.city || '',
         agentRole: agent.agentRole || 'Field Sales Agent',
         memberSince: agent.createdAt,
+        ...serializeBusinessProfile(agent),
       },
       commissionRule,
       totals,

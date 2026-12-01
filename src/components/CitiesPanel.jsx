@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, Percent, IndianRupee, Plus, Search, Trash2, Save } from 'lucide-react';
+import { MapPin, Percent, IndianRupee, Plus, Search, Trash2, Save, Pencil, X } from 'lucide-react';
 import adminApi from '../services/api';
+import ConfirmModal from './ConfirmModal';
 
 const EXAMPLE_BAGS = 100;
 const EXAMPLE_PRICE = 400;
@@ -13,6 +14,9 @@ export default function CitiesPanel() {
   const [newCityName, setNewCityName] = useState('');
   const [newCityAliases, setNewCityAliases] = useState('');
   const [message, setMessage] = useState(null); // { type: 'success' | 'error', text }
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [editCity, setEditCity] = useState(null); // { id, name, state, aliases }
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const [commissionType, setCommissionType] = useState('percent');
   const [commissionValue, setCommissionValue] = useState('2');
@@ -111,15 +115,54 @@ export default function CitiesPanel() {
     }
   };
 
-  const handleDeleteCity = async (city) => {
-    if (!window.confirm(`Delete ${city.name}? Customers will no longer be able to choose it.`)) return;
-    const res = await adminApi.deleteCity(city.id);
-    if (res?.success) {
-      setCities((prev) => prev.filter((c) => c.id !== city.id));
-      showMessage('success', `${city.name} deleted.`);
-    } else {
-      showMessage('error', res?.message || 'Could not delete city.');
+  const openEdit = (city) =>
+    setEditCity({ id: city.id, name: city.name, state: city.state || 'Tamil Nadu', aliases: (city.aliases || []).join(', ') });
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editCity.name.trim()) return;
+    setIsSavingEdit(true);
+    try {
+      const res = await adminApi.updateCity(editCity.id, {
+        name: editCity.name.trim(),
+        state: editCity.state.trim(),
+        aliases: editCity.aliases.split(',').map((a) => a.trim()).filter(Boolean),
+      });
+      if (res?.success) {
+        setCities((prev) => prev.map((c) => (c.id === editCity.id ? res.data : c)));
+        // Agents assigned to a renamed city follow the new name
+        adminApi.getAgents().then((r) => r?.success && Array.isArray(r.data) && setAgents(r.data));
+        showMessage('success', `${res.data.name} updated.`);
+        setEditCity(null);
+      } else {
+        showMessage('error', res?.message || 'Could not update city.');
+      }
+    } finally {
+      setIsSavingEdit(false);
     }
+  };
+
+  const handleDeleteCity = (city) => {
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${city.name}?`,
+      itemName: city.name,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          const res = await adminApi.deleteCity(city.id);
+          if (res?.success) {
+            setCities((prev) => prev.filter((c) => c.id !== city.id));
+            showMessage('success', `${city.name} deleted.`);
+          } else {
+            showMessage('error', res?.message || 'Could not delete city.');
+          }
+        } catch (err) {
+          console.error('Delete city error:', err);
+        }
+      }
+    });
   };
 
   return (
@@ -281,30 +324,39 @@ export default function CitiesPanel() {
           <table className="web-table">
             <thead>
               <tr>
+                <th>S.No</th>
+                <th>Location</th>
                 <th>City</th>
-                <th>Also matches</th>
                 <th>Agent</th>
+                <th>Income</th>
                 <th>Status</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th style={{ textAlign: 'right' }}>Action</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b' }}>Loading cities...</td></tr>
+                <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>Loading cities...</td></tr>
               ) : visibleCities.length === 0 ? (
-                <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b' }}>No cities match your search.</td></tr>
+                <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>No cities match your search.</td></tr>
               ) : (
-                visibleCities.map((city) => {
+                visibleCities.map((city, index) => {
                   const cityAgents = agentsByCity[city.name.toLowerCase()] || [];
+                  const income = Math.round(cityAgents.reduce((sum, a) => sum + (Number(a.totalEarned) || 0), 0));
                   return (
                     <tr key={city.id}>
+                      <td style={{ color: '#64748b', fontWeight: 700 }}>{index + 1}</td>
+                      <td style={{ color: '#475569' }}>{city.state || 'Tamil Nadu'}</td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
                           <MapPin size={15} style={{ color: '#dc2626' }} />
                           {city.name}
                         </div>
+                        {(city.aliases || []).length > 0 && (
+                          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '2px', paddingLeft: '23px' }}>
+                            Also: {city.aliases.join(', ')}
+                          </div>
+                        )}
                       </td>
-                      <td style={{ color: '#64748b' }}>{(city.aliases || []).join(', ') || '—'}</td>
                       <td>
                         {cityAgents.length > 0 ? (
                           <>
@@ -318,6 +370,9 @@ export default function CitiesPanel() {
                         ) : (
                           <span style={{ color: '#b45309', fontSize: '0.8rem', fontWeight: 600 }}>No agent</span>
                         )}
+                      </td>
+                      <td style={{ fontWeight: 800, color: income > 0 ? '#dc2626' : '#94a3b8' }}>
+                        {'₹' + income.toLocaleString('en-IN')}
                       </td>
                       <td>
                         <button
@@ -341,6 +396,14 @@ export default function CitiesPanel() {
                       <td style={{ textAlign: 'right' }}>
                         <button
                           type="button"
+                          onClick={() => openEdit(city)}
+                          title="Edit city"
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#2563eb', padding: '4px', marginRight: '4px' }}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteCity(city)}
                           title="Delete city"
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: '4px' }}
@@ -356,6 +419,71 @@ export default function CitiesPanel() {
           </table>
         </div>
       </div>
+      {editCity && (
+        <div
+          onClick={() => setEditCity(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveEdit}
+            className="web-card"
+            style={{ width: '100%', maxWidth: '440px', padding: '22px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 className="web-card-title" style={{ margin: 0 }}>Edit City</h3>
+              <button type="button" onClick={() => setEditCity(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <label className="web-form-label">City name *</label>
+            <input
+              required
+              autoFocus
+              className="web-form-input"
+              value={editCity.name}
+              onChange={(e) => setEditCity({ ...editCity, name: e.target.value })}
+              style={{ width: '100%', marginBottom: '12px' }}
+            />
+            <label className="web-form-label">Location (state)</label>
+            <input
+              className="web-form-input"
+              value={editCity.state}
+              onChange={(e) => setEditCity({ ...editCity, state: e.target.value })}
+              style={{ width: '100%', marginBottom: '12px' }}
+            />
+            <label className="web-form-label">Other spellings (comma separated)</label>
+            <input
+              className="web-form-input"
+              value={editCity.aliases}
+              onChange={(e) => setEditCity({ ...editCity, aliases: e.target.value })}
+              style={{ width: '100%', marginBottom: '18px' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" onClick={() => setEditCity(null)} style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', fontWeight: 700 }}>
+                Cancel
+              </button>
+              <button type="submit" className="btn-quick-action" disabled={isSavingEdit}>
+                <Save size={15} />
+                <span>{isSavingEdit ? 'Saving...' : 'Save Changes'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Centered Confirmation Modal */}
+      {confirmDialog && (
+        <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
+        />
+      )}
     </div>
   );
 }

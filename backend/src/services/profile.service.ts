@@ -2,7 +2,11 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { User } from '../models/user.model';
 import { Address, IAddress } from '../models/address.model';
+import { Order } from '../models/order.model';
+import { Cart } from '../models/cart.model';
+import { Otp } from '../models/otp.model';
 import { authService } from './auth.service';
+import { otpService } from './otp.service';
 import { UserResponse } from '../types/auth.types';
 import {
   AddressResponse,
@@ -10,6 +14,7 @@ import {
   UpdateProfileDto,
   ChangePasswordDto,
 } from '../types/profile.types';
+import { applyBusinessProfileUpdates } from '../utils/business-profile';
 
 export class ProfileService {
   /**
@@ -56,7 +61,7 @@ export class ProfileService {
   }
 
   /**
-   * Update user profile info (fullName, phone)
+   * Update user profile info (fullName, phone, email, and agent business/bank details)
    */
   async updateProfile(userId: string, dto: UpdateProfileDto): Promise<UserResponse> {
     const validId = await this.resolveUserId(userId);
@@ -70,12 +75,58 @@ export class ProfileService {
     if (dto.fullName && dto.fullName.trim()) {
       userDoc.fullName = dto.fullName.trim();
     }
-    if (dto.phone && dto.phone.trim()) {
-      userDoc.phone = dto.phone.trim();
+    if (dto.phone && dto.phone.trim() && dto.phone.trim() !== userDoc.phone) {
+      const newPhone = dto.phone.trim();
+      if (!dto.phoneOtp) {
+        const error: any = new Error('OTP verification is required to change your mobile number.');
+        error.statusCode = 400;
+        throw error;
+      }
+      await otpService.verifyOtp(userDoc._id, 'phone-change', String(dto.phoneOtp), newPhone);
+      userDoc.phone = newPhone;
     }
+    if (dto.email && dto.email.trim()) {
+      const cleanEmail = dto.email.trim().toLowerCase();
+      // Verify email isn't already used by another account
+      const existing = await User.findOne({ email: cleanEmail, _id: { $ne: userDoc._id } });
+      if (existing) {
+        const error: any = new Error('This email address is already in use by another account.');
+        error.statusCode = 400;
+        throw error;
+      }
+      userDoc.email = cleanEmail;
+    }
+
+    applyBusinessProfileUpdates(userDoc, dto);
 
     await userDoc.save();
     return authService.sanitizeUser(userDoc);
+  }
+
+  /**
+   * Email an OTP to the account email to confirm a mobile number change
+   */
+  async requestPhoneChangeOtp(userId: string, newPhone: string): Promise<string> {
+    const validId = await this.resolveUserId(userId);
+    const userDoc = await User.findById(validId);
+    if (!userDoc) {
+      const error: any = new Error('User profile not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+    const phone = (newPhone || '').trim();
+    if (phone.replace(/\D/g, '').length < 6) {
+      const error: any = new Error('Please enter a valid mobile number.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (phone === userDoc.phone) {
+      const error: any = new Error('This is already your current mobile number.');
+      error.statusCode = 400;
+      throw error;
+    }
+    await otpService.sendOtp(userDoc._id, userDoc.email, 'phone-change', phone);
+    return userDoc.email;
   }
 
   /**
@@ -120,6 +171,57 @@ export class ProfileService {
     userDoc.passwordHash = await bcrypt.hash(newPassword, 10);
     await userDoc.save();
     return true;
+  }
+
+  /**
+   * Customer deletes their own account. Needs the current password. The login is anonymised
+   * (email/phone freed, password unusable) while past orders stay for the business's records.
+   */
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      const error: any = new Error('Please sign in again.');
+      error.statusCode = 401;
+      throw error;
+    }
+    const userDoc = await User.findById(userId);
+    if (!userDoc || userDoc.isDeleted) {
+      const error: any = new Error('Account not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+    if (userDoc.role !== 'user') {
+      const error: any = new Error('Only customer accounts can be deleted here. Please contact the admin.');
+      error.statusCode = 403;
+      throw error;
+    }
+    if (!password || !(await bcrypt.compare(password, userDoc.passwordHash))) {
+      const error: any = new Error('Incorrect password.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const activeOrders = await Order.countDocuments({
+      user: userDoc._id,
+      orderStatus: { $in: ['pending', 'processing', 'dispatched'] },
+    });
+    if (activeOrders > 0) {
+      const error: any = new Error('You have orders in progress. Please wait until they are delivered or cancel them before deleting your account.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    userDoc.email = `deleted-${userDoc._id.toString()}@deleted.invalid`;
+    userDoc.fullName = 'Deleted User';
+    userDoc.phone = 'deleted';
+    userDoc.avatar = '';
+    userDoc.passwordHash = await bcrypt.hash(`${Date.now()}-${Math.random()}-${userDoc._id}`, 10);
+    userDoc.isDeleted = true;
+    await userDoc.save();
+
+    await Promise.all([
+      Address.deleteMany({ user: userDoc._id }),
+      Cart.deleteMany({ user: userDoc._id }),
+      Otp.deleteMany({ user: userDoc._id }),
+    ]);
   }
 
   /**

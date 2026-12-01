@@ -12,7 +12,8 @@
     "server:dev": "npm --prefix backend run dev",
     "server:build": "npm --prefix backend run build",
     "server:start": "npm --prefix backend run start",
-    "start": "npm run build && npm --prefix backend run build && npm --prefix backend run start"
+    "start": "node backend/dist/server.js",
+    "build:all": "npm run build && npm --prefix backend run build"
   },
   "dependencies": {
     "lucide-react": "^1.52.0",

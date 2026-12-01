@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/auth.service';
+import { otpService } from '../services/otp.service';
 import { AuthenticatedRequest, SignupDto, LoginDto } from '../types/auth.types';
 
 // Email validation regex
@@ -167,101 +168,80 @@ export class AuthController {
   }
 
   /**
-   * POST /api/auth/reset-password
-   * Reset user password in MongoDB by email or phone
+   * POST /api/auth/forgot-password
+   * Email a 6-digit OTP to the registered email (admin, agent and customer accounts)
    */
-  async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async forgotPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { identifier, email, phone, newPassword, password } = req.body;
-      const targetIdentifier = (identifier || email || phone || '').trim();
-      const targetPassword = (newPassword || password || '').trim();
-
-      if (!targetIdentifier) {
-        res.status(400).json({ success: false, message: 'Email or phone number is required.' });
+      const email = String(req.body.email || req.body.identifier || '').trim().toLowerCase();
+      if (!email || !EMAIL_REGEX.test(email)) {
+        res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
         return;
       }
 
-      if (!targetPassword || targetPassword.length < 6) {
-        res.status(400).json({ success: false, message: 'New password must be at least 6 characters long.' });
+      const user = await authService.findUserByEmail(email);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'This email is not registered. Please check the email or sign up.' });
         return;
       }
 
-      // This route has no identity verification, so it must not be usable to take over privileged accounts
-      const targetUser = await authService.findUserByIdentifier(targetIdentifier);
-      if (targetUser && targetUser.role !== 'user') {
-        res.status(403).json({ success: false, message: 'Password reset for this account must be done by an administrator.' });
+      await otpService.sendOtp(user._id, user.email, 'password-reset');
+      res.status(200).json({ success: true, message: 'OTP sent to your registered email.' });
+    } catch (error: any) {
+      if (error.statusCode) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
         return;
       }
-
-      const updatedUser = await authService.resetPassword(targetIdentifier, targetPassword);
-      if (!updatedUser) {
-        res.status(404).json({ success: false, message: 'No account found with the provided email/phone.' });
-        return;
-      }
-
-      res.status(200).json({
-        success: true,
-        message: 'Password reset successfully! You can now log in with your new password.',
-        data: {
-          user: updatedUser,
-        },
-      });
-    } catch (error) {
       next(error);
     }
   }
 
   /**
-   * POST /api/auth/google
-   * Authenticate or register user via Google Sign-In
+   * POST /api/auth/reset-password
+   * Reset password; only succeeds with the OTP emailed by /forgot-password
    */
-  async googleAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { email, fullName, photoUrl } = req.body;
+      const { email, identifier, newPassword, password, otp } = req.body;
+      const targetEmail = String(email || identifier || '').trim().toLowerCase();
+      const targetPassword = String(newPassword || password || '').trim();
 
-      if (!email || !email.trim()) {
-        res.status(400).json({ success: false, message: 'Google email address is required.' });
+      if (!targetEmail || !EMAIL_REGEX.test(targetEmail)) {
+        res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+        return;
+      }
+      if (!otp) {
+        res.status(400).json({ success: false, message: 'OTP is required.' });
+        return;
+      }
+      if (!targetPassword || targetPassword.length < 6) {
+        res.status(400).json({ success: false, message: 'New password must be at least 6 characters long.' });
         return;
       }
 
-      const cleanEmail = email.trim().toLowerCase();
-      const existingUser = await authService.findUserByEmail(cleanEmail);
-
-      // The Google identity is not verified server-side, so never issue privileged tokens through this route
-      if (existingUser && existingUser.role !== 'user') {
-        res.status(403).json({ success: false, message: 'Please sign in with your email/phone and password.' });
+      const targetUser = await authService.findUserByEmail(targetEmail);
+      if (!targetUser) {
+        res.status(404).json({ success: false, message: 'This email is not registered.' });
         return;
       }
 
-      let user: any = existingUser ? authService.sanitizeUser(existingUser) : null;
+      await otpService.verifyOtp(targetUser._id, 'password-reset', String(otp));
 
-      if (!user) {
-        const generatedName = fullName?.trim() || cleanEmail.split('@')[0];
-        const defaultPassword = 'google_auth_' + Math.random().toString(36).substring(2, 12);
-        user = await authService.createUser(
-          generatedName,
-          cleanEmail,
-          req.body.phone?.trim() || '+91 98400 12345',
-          defaultPassword,
-          'user'
-        );
-      }
-
-      const userId = user.id ? user.id.toString() : user._id ? user._id.toString() : '';
-      const token = authService.generateToken({ id: userId, email: user.email, role: user.role });
-
+      const updatedUser = await authService.resetPassword(targetEmail, targetPassword);
       res.status(200).json({
         success: true,
-        message: 'Google Sign-In successful.',
-        data: {
-          user,
-          token,
-        },
+        message: 'Password reset successfully! You can now log in with your new password.',
+        data: { user: updatedUser },
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error.statusCode) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
       next(error);
     }
   }
+
 }
 
 export const authController = new AuthController();

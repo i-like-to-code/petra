@@ -1,6 +1,5 @@
 import React from 'react';
-import { DollarSign, ShoppingBag, Users, Clock, ArrowRight } from 'lucide-react';
-import HomeBannerEditor from './HomeBannerEditor';
+import { DollarSign, ShoppingBag, ArrowRight } from 'lucide-react';
 
 export default function DashboardPanel({ 
   setActiveTab, 
@@ -11,14 +10,33 @@ export default function DashboardPanel({
   stats = null 
 }) {
   const displayTodaySales = stats?.todaySales || '₹0';
-  const displayTotalOrders = stats?.totalOrders || orders.length || 0;
-  const displayActiveCustomers = stats?.activeCustomers || customers.filter(c => c.status === 'Active').length || 0;
-  const displayPendingInvoices = stats?.pendingInvoices || '₹0';
+  const displayTodayOrders = stats?.todayOrders ?? 0;
+
+  // Orders placed today (local time), excluding cancelled ones, same rule as the Today's Sales card
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todaysOrders = orders
+    .filter((o) => o.createdAt && new Date(o.createdAt) >= startOfToday && o.status !== 'Cancelled')
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 10);
+
+  // Orders only store product ids/names, so resolve the brand from the product catalogue
+  const brandOf = (ord) => {
+    const names = new Set();
+    (ord.items || []).forEach((item) => {
+      const prod = products.find((p) => String(p.id || p._id) === String(item.productId))
+        || products.find((p) => p.name === item.name);
+      if (prod?.brand) names.add(prod.brand);
+    });
+    return names.size ? [...names].join(', ') : '—';
+  };
+  const formatDate = (d) =>
+    new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   return (
     <div>
       {/* KPI Cards Grid */}
-      <div className="kpi-grid-4">
+      <div className="kpi-grid-3" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
         <div className="web-card kpi-card">
           <div className="kpi-info">
             <span className="kpi-label">Today's Sales</span>
@@ -30,36 +48,78 @@ export default function DashboardPanel({
 
         <div className="web-card kpi-card">
           <div className="kpi-info">
-            <span className="kpi-label">Total Orders</span>
-            <span className="kpi-value">{displayTotalOrders}</span>
-            <span className="kpi-sub" style={{ color: '#64748b' }}>All time</span>
+            <span className="kpi-label">Today's Orders</span>
+            <span className="kpi-value">{displayTodayOrders}</span>
+            <span className="kpi-sub" style={{ color: '#64748b' }}>Orders placed today</span>
           </div>
           <div className="kpi-icon-box"><ShoppingBag size={24} /></div>
         </div>
-
-        <div className="web-card kpi-card">
-          <div className="kpi-info">
-            <span className="kpi-label">Active Customers</span>
-            <span className="kpi-value">{displayActiveCustomers}</span>
-            <span className="kpi-sub" style={{ color: '#64748b' }}>Registered customers</span>
-          </div>
-          <div className="kpi-icon-box"><Users size={24} /></div>
-        </div>
-
-        <div className="web-card kpi-card">
-          <div className="kpi-info">
-            <span className="kpi-label">Pending Invoices</span>
-            <span className="kpi-value">{displayPendingInvoices}</span>
-            <span className="kpi-sub" style={{ color: '#991b1b' }}>Awaiting settlement</span>
-          </div>
-          <div className="kpi-icon-box"><Clock size={24} /></div>
-        </div>
       </div>
 
-      <HomeBannerEditor />
-
       {/* Main Charts & Recent Orders Grid */}
-      <div className="tracking-web-grid">
+      <div className="tracking-web-grid" style={{ gridTemplateColumns: '1fr' }}>
+        {/* Recent Orders Card */}
+        <div className="web-card">
+          <div className="web-card-header">
+            <div>
+              <h3 className="web-card-title">Today's Sales Orders</h3>
+              <span className="web-card-subtitle">First 10 orders placed today</span>
+            </div>
+            <button className="btn-quick-action" style={{ padding: '4px 12px', fontSize: '0.78rem' }} onClick={() => setActiveTab('orders')}>
+              See All <ArrowRight size={14} />
+            </button>
+          </div>
+
+          <div className="table-responsive">
+            <table className="web-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Order Code</th>
+                  <th>Customer Name</th>
+                  <th>Brand</th>
+                  <th>Area</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {todaysOrders.map(ord => (
+                  <tr key={ord.id || ord.code}>
+                    <td style={{ whiteSpace: 'nowrap', color: '#64748b', fontSize: '0.8rem' }}>{formatDate(ord.createdAt)}</td>
+                    <td>
+                      <span className="order-code-badge">{ord.code || ord.orderNumber}</span>
+                    </td>
+                    <td style={{ fontWeight: 700 }}>{ord.customer}</td>
+                    <td>{brandOf(ord)}</td>
+                    <td>{ord.location || '—'}</td>
+                    <td style={{ fontWeight: 800, color: '#dc2626' }}>{ord.amount}</td>
+                    <td>
+                      <span
+                        className={
+                          ord.status === 'Pending' ? 'badge-pending' :
+                          ord.status === 'Dispatched' ? 'badge-dispatched' :
+                          ord.status === 'Cancelled' ? 'badge-pending' : 'badge-paid'
+                        }
+                        style={ord.status === 'Cancelled' ? { background: '#f1f5f9', color: '#64748b' } : undefined}
+                      >
+                        {ord.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {todaysOrders.length === 0 && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: '24px' }}>
+                      No orders placed today yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         {/* Weekly Sales Chart Card */}
         <div className="web-card">
           <div className="web-card-header">
@@ -80,54 +140,6 @@ export default function DashboardPanel({
             <div className="bar-column"><div className="bar-fill" style={{ height: '95%', background: '#dc2626' }}></div><span className="bar-label" style={{ color: '#dc2626', fontWeight: 800 }}>F</span></div>
             <div className="bar-column"><div className="bar-fill" style={{ height: '70%' }}></div><span className="bar-label">S</span></div>
             <div className="bar-column"><div className="bar-fill" style={{ height: '85%' }}></div><span className="bar-label">S</span></div>
-          </div>
-        </div>
-
-        {/* Recent Orders Card */}
-        <div className="web-card">
-          <div className="web-card-header">
-            <div>
-              <h3 className="web-card-title">Recent Brand Orders</h3>
-              <span className="web-card-subtitle">Latest batch orders placed by distributors & builders</span>
-            </div>
-            <button className="btn-quick-action" style={{ padding: '4px 12px', fontSize: '0.78rem' }} onClick={() => setActiveTab('orders')}>
-              See All <ArrowRight size={14} />
-            </button>
-          </div>
-
-          <div className="table-responsive">
-            <table className="web-table">
-              <thead>
-                <tr>
-                  <th>Order Code</th>
-                  <th>Customer & Item</th>
-                  <th>Amount</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.slice(0, 5).map(ord => (
-                  <tr key={ord.id || ord.code}>
-                    <td>
-                      <span className="order-code-badge">{ord.code || ord.orderNumber}</span>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{ord.customer}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{ord.details}</div>
-                    </td>
-                    <td style={{ fontWeight: 800, color: '#dc2626' }}>{ord.amount}</td>
-                    <td>
-                      <span className={
-                        ord.status === 'Pending' ? 'badge-pending' :
-                        ord.status === 'Dispatched' ? 'badge-dispatched' : 'badge-paid'
-                      }>
-                        {ord.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         </div>
       </div>

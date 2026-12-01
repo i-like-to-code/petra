@@ -24,9 +24,13 @@ export interface CreateAddressDto {
   isDefault?: boolean;
 }
 
-export interface UpdateProfileDto {
+import { BusinessProfilePayload } from '../utils/business-profile';
+
+export interface UpdateProfileDto extends BusinessProfilePayload {
   fullName?: string;
   phone?: string;
+  email?: string;
+  phoneOtp?: string;
 }
 
 export interface ChangePasswordDto {

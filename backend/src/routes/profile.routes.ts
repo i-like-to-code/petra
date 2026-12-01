@@ -22,6 +22,20 @@ router.get('/', (req, res, next) => profileController.getProfile(req, res, next)
 router.put('/', (req, res, next) => profileController.updateProfile(req, res, next));
 
 /**
+ * @route   POST /api/profile/phone/request-otp
+ * @desc    Email an OTP to confirm a mobile number change
+ * @access  Private
+ */
+router.post('/phone/request-otp', (req, res, next) => profileController.requestPhoneOtp(req, res, next));
+
+/**
+ * @route   DELETE /api/profile/account
+ * @desc    Delete own customer account (requires password)
+ * @access  Private
+ */
+router.delete('/account', (req, res, next) => profileController.deleteAccount(req, res, next));
+
+/**
  * @route   PUT /api/profile/change-password
  * @desc    Change user password after verifying old password
  * @access  Private

@@ -18,16 +18,17 @@ router.post('/signup', (req, res, next) => authController.signup(req, res, next)
  */
 router.post('/login', (req, res, next) => authController.login(req, res, next));
 
+
 /**
- * @route   POST /api/auth/google
- * @desc    Authenticate or register user via Google Sign-In
+ * @route   POST /api/auth/forgot-password
+ * @desc    Email an OTP to the account's registered email
  * @access  Public
  */
-router.post('/google', (req, res, next) => authController.googleAuth(req, res, next));
+router.post('/forgot-password', (req, res, next) => authController.forgotPassword(req, res, next));
 
 /**
  * @route   POST /api/auth/reset-password
- * @desc    Reset user password in MongoDB
+ * @desc    Reset password using the emailed OTP
  * @access  Public
  */
 router.post('/reset-password', (req, res, next) => authController.resetPassword(req, res, next));

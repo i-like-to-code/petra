@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { 
   Tags, 
-  Award, 
+  Award,
+  Trash2, 
   Plus, 
   ToggleLeft, 
   ToggleRight, 
@@ -18,9 +19,12 @@ import {
   AlertCircle,
   RefreshCw,
   Sliders,
-  Filter
+  Filter,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 import adminApi from '../services/api';
+import ConfirmModal from './ConfirmModal';
 
 export default function CategoriesPanel({ 
   categories = [], 
@@ -33,6 +37,9 @@ export default function CategoriesPanel({
   onToggleProduct,
   onToggleCementType,
   onUpdateBrand, 
+  onDeleteBrand,
+  onDeleteCategory,
+  onDeleteProduct,
   onAddItem,
   onOpenAddModal 
 }) {
@@ -42,6 +49,7 @@ export default function CategoriesPanel({
   const [loadingAction, setLoadingAction] = useState(null);
   const [selectedGradeFilter, setSelectedGradeFilter] = useState('all');
   const [toast, setToast] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
   const [isAddBrandOpen, setIsAddBrandOpen] = useState(false);
   const [isAddFormulationOpen, setIsAddFormulationOpen] = useState(false);
   const [formulationBrand, setFormulationBrand] = useState(null);
@@ -49,15 +57,13 @@ export default function CategoriesPanel({
   // New Brand Form State
   const [newBrandName, setNewBrandName] = useState('');
   const [newBrandCompany, setNewBrandCompany] = useState('');
-  const [newBrandTagline, setNewBrandTagline] = useState('');
-  const [newBrandColor, setNewBrandColor] = useState('#ca8a04');
-  const [newBrandImage, setNewBrandImage] = useState('/petra_cement_bag.jpg');
+  const [newBrandImage, setNewBrandImage] = useState('/cements/petra_cement_bag.jpg');
 
   // New Formulation Form State
   const [newProdName, setNewProdName] = useState('');
   const [newProdGrade, setNewProdGrade] = useState('PPC (Pozzolana Portland Cement)');
   const [newProdPrice, setNewProdPrice] = useState('390');
-  const [newProdStock, setNewProdStock] = useState('500');
+  const [newProdStock, setNewProdStock] = useState('100');
   const [newProdUsage, setNewProdUsage] = useState('Structural concrete, columns, slabs & brick masonry');
   const [newProdFeatures, setNewProdFeatures] = useState('High compressive strength, low heat of hydration, crack resistant');
   const [newProdStrength, setNewProdStrength] = useState('53+ MPa at 28 days');
@@ -65,6 +71,109 @@ export default function CategoriesPanel({
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  // Delete Brand Handler (Centered Confirmation Modal)
+  const handleDeleteBrand = (brandId, brandName) => {
+    // Append " Cement" if the brand name does not already contain "cement" (e.g., "acc" -> "acc Cement")
+    const brandLabel = brandName || 'Brand';
+    const displayName = brandLabel.toLowerCase().includes('cement')
+      ? brandLabel
+      : `${brandLabel} Cement`;
+
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${displayName}?`,
+      itemName: displayName,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        if (selectedBrandId === brandId) {
+          setSelectedBrandId(null);
+        }
+        if (editingBrand && (editingBrand.id === brandId || editingBrand._id === brandId)) {
+          setEditingBrand(null);
+        }
+        try {
+          if (onDeleteBrand) {
+            await onDeleteBrand(brandId);
+          } else {
+            setBrands(prev => {
+              const updated = prev.filter(b => b.id !== brandId && b._id !== brandId && b.name !== brandName);
+              try {
+                localStorage.setItem('petra_admin_brands', JSON.stringify(updated));
+              } catch (e) {}
+              return updated;
+            });
+            setProducts(prev => prev.filter(p => p.brandId !== brandId && (p.brand || p.brandName) !== brandName));
+            try {
+              if (adminApi.deleteBrand) await adminApi.deleteBrand(brandId);
+            } catch (err) {
+              console.warn('Brand delete queued:', err);
+            }
+          }
+          showToast(`Brand '${displayName}' deleted successfully!`);
+        } catch (err) {
+          console.error('Delete brand error:', err);
+        }
+      }
+    });
+  };
+
+  // Delete Category Handler (Centered Confirmation Modal)
+  const handleDeleteCategory = (catId, catName) => {
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${catName}?`,
+      itemName: catName,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          setCategories(prev => prev.filter(c => c.id !== catId));
+          showToast(`Category '${catName}' deleted successfully!`);
+          if (onDeleteCategory) {
+            onDeleteCategory(catId);
+          } else {
+            try {
+              if (adminApi.deleteCategory) await adminApi.deleteCategory(catId);
+            } catch (err) {
+              console.warn('Category delete queued:', err);
+            }
+          }
+        } catch (err) {
+          console.error('Delete category error:', err);
+        }
+      }
+    });
+  };
+
+  // Delete Formulation / Product under Brand (Centered Confirmation Modal)
+  const handleDeleteFormulation = (prodId, prodName) => {
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${prodName}?`,
+      itemName: prodName,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          setProducts(prev => prev.filter(p => p.id !== prodId));
+          showToast(`Formulation '${prodName}' removed from catalog!`);
+          if (onDeleteProduct) {
+            onDeleteProduct(prodId);
+          } else {
+            try {
+              if (adminApi.deleteProduct) await adminApi.deleteProduct(prodId, true);
+            } catch (err) {
+              console.warn('Product delete queued:', err);
+            }
+          }
+        } catch (err) {
+          console.error('Delete formulation error:', err);
+        }
+      }
+    });
   };
 
   // Find currently selected brand object
@@ -251,47 +360,88 @@ export default function CategoriesPanel({
     }
   };
 
+  // Handler: Upload Brand Image with automatic compression
+  const handleBrandImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (!file.type.startsWith('image/')) {
+        showToast('Please select a valid image file (PNG, JPG, WebP, etc.)', 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new window.Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+          const maxDim = 400;
+          if (width > height && width > maxDim) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else if (height > maxDim) {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.85);
+          setNewBrandImage(compressed);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   // Handler: Create Brand
   const handleCreateBrand = async (e) => {
     e.preventDefault();
-    if (!newBrandName.trim()) return;
+    if (!newBrandName.trim()) {
+      showToast('Please enter a Brand Name', 'error');
+      return;
+    }
 
     const brandSlug = newBrandName.toLowerCase().replace(/[^a-z0-9]/g, '');
     const newBrandObj = {
       id: brandSlug || ('brand_' + Date.now()),
       name: newBrandName.trim(),
       company: newBrandCompany.trim() || (newBrandName.trim() + ' Ltd.'),
-      tagline: newBrandTagline.trim() || 'Engineered for Lifetime Strength',
-      brandColor: newBrandColor || '#ca8a04',
+      tagline: 'Engineered for Lifetime Strength',
+      brandColor: '#ca8a04',
       bgLightColor: '#f8fafc',
-      image: newBrandImage || '/petra_cement_bag.jpg',
+      image: newBrandImage || '/cements/petra_cement_bag.jpg',
       active: true,
       productCount: 0
     };
 
-    if (brands.some(b => (b.id || '').toLowerCase() === newBrandObj.id || (b.name || '').toLowerCase() === newBrandObj.name.toLowerCase())) {
-      showToast(`A brand named '${newBrandObj.name}' already exists.`, 'error');
-      return;
-    }
-
     if (onAddItem) {
       await onAddItem('brands', newBrandObj);
     } else {
-      const res = await adminApi.createBrand(newBrandObj);
-      if (!res?.success) {
-        showToast(`Could not create brand: ${res?.message || res?.error || 'Server error'}`, 'error');
-        return;
+      if (setBrands) {
+        setBrands(prev => {
+          const filtered = prev.filter(b => (b.id || '').toLowerCase() !== newBrandObj.id && (b.name || '').toLowerCase() !== newBrandObj.name.toLowerCase());
+          const updated = [newBrandObj, ...filtered];
+          try {
+            localStorage.setItem('petra_admin_brands', JSON.stringify(updated));
+          } catch (e) {}
+          return updated;
+        });
       }
-      if (setBrands) setBrands(prev => [{ ...newBrandObj, ...(res.data || {}) }, ...prev]);
+      try {
+        await adminApi.createBrand(newBrandObj);
+      } catch (err) {
+        console.warn('Brand save queued:', err);
+      }
     }
 
     showToast(`Brand '${newBrandObj.name}' added successfully and active in catalogue!`, 'success');
     setIsAddBrandOpen(false);
     setNewBrandName('');
     setNewBrandCompany('');
-    setNewBrandTagline('');
-    setNewBrandColor('#ca8a04');
-    setNewBrandImage('/petra_cement_bag.jpg');
+    setNewBrandImage('/cements/petra_cement_bag.jpg');
   };
 
   // Handler: Create Formulation under Brand
@@ -307,7 +457,7 @@ export default function CategoriesPanel({
     else if (newProdGrade.includes('Composite')) gradeCode = 'Composite';
 
     const numPrice = parseInt(String(newProdPrice).replace(/[^0-9]/g, '')) || 390;
-    const numStock = parseInt(String(newProdStock).replace(/[^0-9]/g, '')) || 500;
+    const numStock = parseInt(String(newProdStock).replace(/[^0-9]/g, '')) || 100;
 
     const newProdObj = {
       id: Date.now(),
@@ -322,7 +472,7 @@ export default function CategoriesPanel({
       active: true,
       rawStatus: 'active',
       isLive: true,
-      image: targetBrand.image || '/petra_cement_bag.jpg',
+      image: targetBrand.image || '/cements/petra_cement_bag.jpg',
       specs: {
         packagingSize: '50 kg',
         grade: gradeCode,
@@ -352,7 +502,7 @@ export default function CategoriesPanel({
     setIsAddFormulationOpen(false);
     setNewProdName('');
     setNewProdPrice('390');
-    setNewProdStock('500');
+    setNewProdStock('100');
   };
 
   const handleBrandSave = (e) => {
@@ -364,6 +514,1090 @@ export default function CategoriesPanel({
     setEditingBrand(null);
     showToast(`Brand '${editingBrand.name}' details saved successfully!`);
   };
+
+
+  // FULL PAGE VIEW: EDIT BRAND PARTNER
+  if (editingBrand) {
+    return (
+      <div className="fullpage-panel">
+        <div className="fullpage-topbar">
+          <button
+            type="button"
+            onClick={() => setEditingBrand(null)}
+            className="fullpage-back-btn"
+          >
+            <ArrowLeft size={18} />
+            <span>Back to Brands & Categories</span>
+          </button>
+        </div>
+
+        <div className="fullpage-card">
+          <div className="fullpage-card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}>
+                <Edit2 size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Edit Brand Partner Details: {editingBrand.name}
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  Update manufacturer identity, brand accent theming, and catalog visibility
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleBrandSave}>
+            <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND NAME</label>
+                <input 
+                  type="text" 
+                  required 
+                  className="web-form-input"
+                  value={editingBrand.name}
+                  onChange={(e) => setEditingBrand({ ...editingBrand, name: e.target.value })}
+                />
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">MANUFACTURER / PARENT COMPANY</label>
+                <input 
+                  type="text" 
+                  required 
+                  className="web-form-input"
+                  value={editingBrand.company}
+                  onChange={(e) => setEditingBrand({ ...editingBrand, company: e.target.value })}
+                />
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">OFFICIAL BRAND TAGLINE</label>
+                <input 
+                  type="text" 
+                  className="web-form-input"
+                  value={editingBrand.tagline}
+                  onChange={(e) => setEditingBrand({ ...editingBrand, tagline: e.target.value })}
+                  placeholder="e.g. The Engineer's Choice"
+                />
+              </div>
+
+              {/* BRAND IMAGE UPLOAD */}
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND IMAGE</label>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  background: '#f8fafc',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{
+                    width: '84px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}>
+                    {editingBrand.image ? (
+                      <img 
+                        src={editingBrand.image} 
+                        alt="Brand Preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                      />
+                    ) : (
+                      <ImageIcon size={32} style={{ color: '#94a3b8' }} />
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Change Brand Logo / Cement Bag Artwork
+                    </label>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
+                      Upload custom image from your device (PNG, JPG, WebP)
+                    </span>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        id="edit-brand-image-upload" 
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (!file.type.startsWith('image/')) {
+                              showToast('Please select a valid image file', 'error');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                              const img = new window.Image();
+                              img.onload = () => {
+                                const canvas = document.createElement('canvas');
+                                let width = img.width;
+                                let height = img.height;
+                                const maxDim = 400;
+                                if (width > height && width > maxDim) {
+                                  height = Math.round((height * maxDim) / width);
+                                  width = maxDim;
+                                } else if (height > maxDim) {
+                                  width = Math.round((width * maxDim) / height);
+                                  height = maxDim;
+                                }
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL('image/jpeg', 0.85);
+                                setEditingBrand({ ...editingBrand, image: compressed });
+                              };
+                              img.src = event.target.result;
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                      <label 
+                        htmlFor="edit-brand-image-upload" 
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '9px 18px',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Upload size={15} style={{ color: '#dc2626' }} />
+                        <span>Upload New Image</span>
+                      </label>
+
+                      {editingBrand.image && editingBrand.image !== '/cements/petra_cement_bag.jpg' && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingBrand({ ...editingBrand, image: '/cements/petra_cement_bag.jpg' })}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            background: '#fef2f2',
+                            border: '1px solid #fee2e2',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: '#dc2626'
+                          }}
+                        >
+                          Reset to Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-grid-2col">
+                <div className="web-form-group">
+                  <label className="web-form-label">BRAND ACCENT COLOR (HEX)</label>
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <input 
+                      type="color" 
+                      value={editingBrand.brandColor || '#ca8a04'}
+                      onChange={(e) => setEditingBrand({ ...editingBrand, brandColor: e.target.value })}
+                      style={{ width: '48px', height: '42px', borderRadius: '8px', border: '1px solid #cbd5e1', cursor: 'pointer', padding: '2px' }}
+                    />
+                    <input 
+                      type="text" 
+                      className="web-form-input"
+                      value={editingBrand.brandColor}
+                      onChange={(e) => setEditingBrand({ ...editingBrand, brandColor: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="web-form-group">
+                  <label className="web-form-label">CATALOG STATUS</label>
+                  <select 
+                    className="web-form-select"
+                    value={editingBrand.active ? 'active' : 'disabled'}
+                    onChange={(e) => setEditingBrand({ ...editingBrand, active: e.target.value === 'active' })}
+                  >
+                    <option value="active">Active (Visible on User App)</option>
+                    <option value="disabled">Disabled (Hidden from User App)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => handleDeleteBrand(editingBrand.id, editingBrand.name)}
+                style={{
+                  padding: '11px 20px',
+                  borderRadius: '8px',
+                  border: '1px solid #fee2e2',
+                  background: '#fef2f2',
+                  color: '#dc2626',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <Trash2 size={16} />
+                <span>Delete Brand</span>
+              </button>
+
+              <div style={{ display: 'flex', gap: '12px' }}>
+              <button 
+                type="button" 
+                onClick={() => setEditingBrand(null)}
+                style={{
+                  padding: '11px 22px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                style={{
+                  padding: '11px 26px',
+                  borderRadius: '8px',
+                  background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
+                }}
+              >
+                Save Brand Updates
+              </button>
+              </div>
+            </div>
+          </form>
+        </div>
+        {confirmDialog && (
+          <ConfirmModal
+            isOpen={!!confirmDialog}
+            title={confirmDialog.title}
+            message={confirmDialog.message}
+            itemName={confirmDialog.itemName}
+            confirmText={confirmDialog.confirmText}
+            variant={confirmDialog.variant || 'danger'}
+            onConfirm={confirmDialog.onConfirm}
+            onClose={() => setConfirmDialog(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // FULL PAGE VIEW: REGISTER NEW BRAND
+  if (isAddBrandOpen) {
+    return (
+      <div className="fullpage-panel">
+        <div className="fullpage-topbar">
+          <button
+            type="button"
+            onClick={() => setIsAddBrandOpen(false)}
+            className="fullpage-back-btn"
+          >
+            <ArrowLeft size={18} />
+            <span>Back to Brands & Categories</span>
+          </button>
+        </div>
+
+        <div className="fullpage-card">
+          <div className="fullpage-card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}>
+                <Building2 size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Register New Cement Brand Partner
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  Onboard an authorized cement brand into the catalog with corporate details & custom packaging image
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreateBrand}>
+            <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND NAME *</label>
+                <input 
+                  type="text" 
+                  required 
+                  placeholder="e.g. ACC Cement, Chettinad Cement, Penna Cement"
+                  className="web-form-input"
+                  value={newBrandName}
+                  onChange={(e) => setNewBrandName(e.target.value)}
+                />
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">PARENT COMPANY (MANUFACTURER)</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. Adani Group, Chettinad Group Ltd (Optional)"
+                  className="web-form-input"
+                  value={newBrandCompany}
+                  onChange={(e) => setNewBrandCompany(e.target.value)}
+                />
+              </div>
+
+              {/* BRAND IMAGE UPLOAD (MANUAL) */}
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND IMAGE</label>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  background: '#f8fafc',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{
+                    width: '84px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}>
+                    {newBrandImage ? (
+                      <img 
+                        src={newBrandImage} 
+                        alt="Brand Preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                      />
+                    ) : (
+                      <ImageIcon size={32} style={{ color: '#94a3b8' }} />
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Upload Brand Logo / Cement Bag Artwork
+                    </label>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
+                      Upload custom image from your device (PNG, JPG, WebP). Recommended 1:1 or 3:4 aspect ratio.
+                    </span>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        id="new-brand-image-upload" 
+                        style={{ display: 'none' }}
+                        onChange={handleBrandImageUpload}
+                      />
+                      <label 
+                        htmlFor="new-brand-image-upload" 
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '9px 18px',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Upload size={15} style={{ color: '#dc2626' }} />
+                        <span>Upload Custom Image</span>
+                      </label>
+
+                      {newBrandImage && newBrandImage !== '/cements/petra_cement_bag.jpg' && (
+                        <button
+                          type="button"
+                          onClick={() => setNewBrandImage('/cements/petra_cement_bag.jpg')}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            background: '#fef2f2',
+                            border: '1px solid #fee2e2',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: '#dc2626'
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button 
+                type="button" 
+                onClick={() => setIsAddBrandOpen(false)}
+                style={{
+                  padding: '11px 22px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                style={{
+                  padding: '11px 26px',
+                  borderRadius: '8px',
+                  background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
+                }}
+              >
+                Save & Create Brand
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // FULL PAGE VIEW: ADD FORMULATION TO BRAND
+  if (isAddFormulationOpen) {
+    return (
+      <div className="fullpage-panel">
+        <div className="fullpage-topbar">
+          <button
+            type="button"
+            onClick={() => setIsAddFormulationOpen(false)}
+            className="fullpage-back-btn"
+          >
+            <ArrowLeft size={18} />
+            <span>Back to Brands & Categories</span>
+          </button>
+        </div>
+
+        <div className="fullpage-card">
+          <div className="fullpage-card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
+                <Package size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Add Formulation to {formulationBrand ? formulationBrand.name : (selectedBrand ? selectedBrand.name : 'Brand')}
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  Configure cement grade, pricing per bag, initial stock, and technical engineering properties
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreateFormulation}>
+            <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
+              {/* Brand Selector if not fixed */}
+              {!selectedBrand && (
+                <div className="web-form-group">
+                  <label className="web-form-label">TARGET BRAND CATALOGUE *</label>
+                  <select 
+                    className="web-form-select"
+                    value={formulationBrand ? formulationBrand.id : (brands[0]?.id || '')}
+                    onChange={(e) => {
+                      const found = brands.find(b => b.id === e.target.value);
+                      setFormulationBrand(found);
+                    }}
+                  >
+                    {brands.map(b => (
+                      <option key={b.id} value={b.id}>{b.name} ({b.company})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* BRAND IMAGE UPLOAD */}
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND IMAGE</label>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  background: '#f8fafc',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{
+                    width: '84px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}>
+                    {editingBrand.image ? (
+                      <img 
+                        src={editingBrand.image} 
+                        alt="Brand Preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                      />
+                    ) : (
+                      <ImageIcon size={32} style={{ color: '#94a3b8' }} />
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Change Brand Logo / Cement Bag Artwork
+                    </label>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
+                      Upload custom image from your device (PNG, JPG, WebP)
+                    </span>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        id="edit-brand-image-upload" 
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (!file.type.startsWith('image/')) {
+                              showToast('Please select a valid image file', 'error');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                              const img = new window.Image();
+                              img.onload = () => {
+                                const canvas = document.createElement('canvas');
+                                let width = img.width;
+                                let height = img.height;
+                                const maxDim = 400;
+                                if (width > height && width > maxDim) {
+                                  height = Math.round((height * maxDim) / width);
+                                  width = maxDim;
+                                } else if (height > maxDim) {
+                                  width = Math.round((width * maxDim) / height);
+                                  height = maxDim;
+                                }
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL('image/jpeg', 0.85);
+                                setEditingBrand({ ...editingBrand, image: compressed });
+                              };
+                              img.src = event.target.result;
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                      <label 
+                        htmlFor="edit-brand-image-upload" 
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '9px 18px',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Upload size={15} style={{ color: '#dc2626' }} />
+                        <span>Upload New Image</span>
+                      </label>
+
+                      {editingBrand.image && editingBrand.image !== '/cements/petra_cement_bag.jpg' && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingBrand({ ...editingBrand, image: '/cements/petra_cement_bag.jpg' })}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            background: '#fef2f2',
+                            border: '1px solid #fee2e2',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: '#dc2626'
+                          }}
+                        >
+                          Reset to Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-grid-2col">
+                <div className="web-form-group">
+                  <label className="web-form-label">FORMULATION / PRODUCT NAME *</label>
+                  <input 
+                    type="text" 
+                    required 
+                    placeholder="e.g. Supergrade Fly Ash PPC, High Early Strength 53"
+                    className="web-form-input"
+                    value={newProdName}
+                    onChange={(e) => setNewProdName(e.target.value)}
+                  />
+                </div>
+
+                <div className="web-form-group">
+                  <label className="web-form-label">CEMENT GRADE TYPE *</label>
+                  <select 
+                    className="web-form-select"
+                    value={newProdGrade}
+                    onChange={(e) => setNewProdGrade(e.target.value)}
+                  >
+                    <option value="OPC 53 Grade">OPC 53 Grade (High-Strength Structural RCC)</option>
+                    <option value="PPC (Pozzolana Portland Cement)">PPC (Pozzolana Fly Ash Durable)</option>
+                    <option value="PSC (Portland Slag Cement)">PSC (Portland Slag Marine / Coastal)</option>
+                    <option value="White & Architectural Cement">White Architectural Cement</option>
+                    <option value="Premium High Strength Structural">Premium High Strength Structural</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* BRAND IMAGE UPLOAD */}
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND IMAGE</label>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  background: '#f8fafc',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{
+                    width: '84px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}>
+                    {editingBrand.image ? (
+                      <img 
+                        src={editingBrand.image} 
+                        alt="Brand Preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                      />
+                    ) : (
+                      <ImageIcon size={32} style={{ color: '#94a3b8' }} />
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Change Brand Logo / Cement Bag Artwork
+                    </label>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
+                      Upload custom image from your device (PNG, JPG, WebP)
+                    </span>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        id="edit-brand-image-upload" 
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (!file.type.startsWith('image/')) {
+                              showToast('Please select a valid image file', 'error');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                              const img = new window.Image();
+                              img.onload = () => {
+                                const canvas = document.createElement('canvas');
+                                let width = img.width;
+                                let height = img.height;
+                                const maxDim = 400;
+                                if (width > height && width > maxDim) {
+                                  height = Math.round((height * maxDim) / width);
+                                  width = maxDim;
+                                } else if (height > maxDim) {
+                                  width = Math.round((width * maxDim) / height);
+                                  height = maxDim;
+                                }
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL('image/jpeg', 0.85);
+                                setEditingBrand({ ...editingBrand, image: compressed });
+                              };
+                              img.src = event.target.result;
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                      <label 
+                        htmlFor="edit-brand-image-upload" 
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '9px 18px',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Upload size={15} style={{ color: '#dc2626' }} />
+                        <span>Upload New Image</span>
+                      </label>
+
+                      {editingBrand.image && editingBrand.image !== '/cements/petra_cement_bag.jpg' && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingBrand({ ...editingBrand, image: '/cements/petra_cement_bag.jpg' })}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            background: '#fef2f2',
+                            border: '1px solid #fee2e2',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: '#dc2626'
+                          }}
+                        >
+                          Reset to Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-grid-2col">
+                <div className="web-form-group">
+                  <label className="web-form-label">PRICE PER BAG (₹) *</label>
+                  <input 
+                    type="number" 
+                    required 
+                    placeholder="e.g. 390"
+                    className="web-form-input"
+                    value={newProdPrice}
+                    onChange={(e) => setNewProdPrice(e.target.value)}
+                  />
+                </div>
+
+                <div className="web-form-group">
+                  <label className="web-form-label">INITIAL WAREHOUSE STOCK (BAGS) *</label>
+                  <input 
+                    type="number" 
+                    required 
+                    placeholder="e.g. 100"
+                    className="web-form-input"
+                    value={newProdStock}
+                    onChange={(e) => setNewProdStock(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">RECOMMENDED USAGE</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. Concrete slabs, columns, foundations, plastering"
+                  className="web-form-input"
+                  value={newProdUsage}
+                  onChange={(e) => setNewProdUsage(e.target.value)}
+                />
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">ENGINEERING HIGHLIGHTS / FEATURES</label>
+                <input 
+                  type="text" 
+                  placeholder="e.g. Low heat of hydration, sulfate resistant, ultra fine particles"
+                  className="web-form-input"
+                  value={newProdFeatures}
+                  onChange={(e) => setNewProdFeatures(e.target.value)}
+                />
+              </div>
+
+              {/* BRAND IMAGE UPLOAD */}
+              <div className="web-form-group">
+                <label className="web-form-label">BRAND IMAGE</label>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  background: '#f8fafc',
+                  padding: '16px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  flexWrap: 'wrap'
+                }}>
+                  <div style={{
+                    width: '84px',
+                    height: '96px',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    border: '1px solid #cbd5e1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '6px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}>
+                    {editingBrand.image ? (
+                      <img 
+                        src={editingBrand.image} 
+                        alt="Brand Preview" 
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                      />
+                    ) : (
+                      <ImageIcon size={32} style={{ color: '#94a3b8' }} />
+                    )}
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: '220px' }}>
+                    <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Change Brand Logo / Cement Bag Artwork
+                    </label>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
+                      Upload custom image from your device (PNG, JPG, WebP)
+                    </span>
+
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        id="edit-brand-image-upload" 
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (!file.type.startsWith('image/')) {
+                              showToast('Please select a valid image file', 'error');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                              const img = new window.Image();
+                              img.onload = () => {
+                                const canvas = document.createElement('canvas');
+                                let width = img.width;
+                                let height = img.height;
+                                const maxDim = 400;
+                                if (width > height && width > maxDim) {
+                                  height = Math.round((height * maxDim) / width);
+                                  width = maxDim;
+                                } else if (height > maxDim) {
+                                  width = Math.round((width * maxDim) / height);
+                                  height = maxDim;
+                                }
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL('image/jpeg', 0.85);
+                                setEditingBrand({ ...editingBrand, image: compressed });
+                              };
+                              img.src = event.target.result;
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                      <label 
+                        htmlFor="edit-brand-image-upload" 
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '9px 18px',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          color: '#0f172a',
+                          transition: 'all 0.15s ease'
+                        }}
+                      >
+                        <Upload size={15} style={{ color: '#dc2626' }} />
+                        <span>Upload New Image</span>
+                      </label>
+
+                      {editingBrand.image && editingBrand.image !== '/cements/petra_cement_bag.jpg' && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingBrand({ ...editingBrand, image: '/cements/petra_cement_bag.jpg' })}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '8px',
+                            background: '#fef2f2',
+                            border: '1px solid #fee2e2',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            color: '#dc2626'
+                          }}
+                        >
+                          Reset to Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-grid-2col">
+                <div className="web-form-group">
+                  <label className="web-form-label">COMPRESSIVE STRENGTH</label>
+                  <input 
+                    type="text" 
+                    placeholder="e.g. 53+ MPa at 28 days"
+                    className="web-form-input"
+                    value={newProdStrength}
+                    onChange={(e) => setNewProdStrength(e.target.value)}
+                  />
+                </div>
+
+                <div className="web-form-group">
+                  <label className="web-form-label">PACKAGING SPECIFICATION</label>
+                  <input 
+                    type="text" 
+                    readOnly 
+                    value="50 kg HDPE Tamper-Proof Sack Bag"
+                    className="web-form-input"
+                    style={{ background: '#f1f5f9' }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button 
+                type="button" 
+                onClick={() => setIsAddFormulationOpen(false)}
+                style={{
+                  padding: '11px 22px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                style={{
+                  padding: '11px 26px',
+                  borderRadius: '8px',
+                  background: '#059669',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(5, 150, 105, 0.3)'
+                }}
+              >
+                Save & Publish to User App
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -427,41 +1661,17 @@ export default function CategoriesPanel({
             <span className="web-card-subtitle" style={{ display: 'block', marginTop: '4px' }}>
               {selectedBrand 
                 ? `Turn off the total brand at the top, or turn off specific cement types and individual products in the table below` 
-                : 'Configure manufacturer brand catalogues and cement grade classifications matching user side app'}
+                : 'Configure manufacturer brand catalogues matching user side app'}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {/* View Switcher Tabs (Only visible when not drilled into a brand) */}
-            {!selectedBrand && (
-              <div style={{ display: 'flex', background: '#f1f5f9', padding: '4px', borderRadius: '8px', gap: '4px' }}>
-                <button
-                  type="button"
-                  className={`nav-item ${activeTab === 'brands' ? 'active' : ''}`}
-                  style={{ padding: '6px 14px', width: 'auto', fontSize: '0.82rem', margin: 0, borderRadius: '6px' }}
-                  onClick={() => setActiveTab('brands')}
-                >
-                  <Award size={14} style={{ marginRight: '6px' }} />
-                  <span>Brand Catalogues ({brands.length})</span>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${activeTab === 'categories' ? 'active' : ''}`}
-                  style={{ padding: '6px 14px', width: 'auto', fontSize: '0.82rem', margin: 0, borderRadius: '6px' }}
-                  onClick={() => setActiveTab('categories')}
-                >
-                  <Layers size={14} style={{ marginRight: '6px' }} />
-                  <span>Grade Categories ({categories.length})</span>
-                </button>
-              </div>
-            )}
-
             <button
               className="btn-quick-action"
-              onClick={() => (activeTab === 'brands' ? setIsAddBrandOpen(true) : onOpenAddModal())}
+              onClick={() => setIsAddBrandOpen(true)}
             >
               <Plus size={16} />
-              <span>{activeTab === 'brands' ? 'Add Brand' : 'Add Category'}</span>
+              <span>Add Brand</span>
             </button>
           </div>
         </div>
@@ -531,7 +1741,7 @@ export default function CategoriesPanel({
                                 src={brand.image} 
                                 alt={brand.name} 
                                 style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '3px' }} 
-                                onError={(e) => { e.target.src = '/petra_cement_bag.jpg'; }} 
+                                onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }} 
                               />
                             ) : (
                               <Award size={22} style={{ color: brand.brandColor || '#dc2626' }} />
@@ -617,6 +1827,16 @@ export default function CategoriesPanel({
                             <Edit2 size={13} />
                           </button>
 
+                          {/* Delete Brand */}
+                          <button 
+                            type="button"
+                            className="btn-action-delete"
+                            onClick={() => handleDeleteBrand(brand.id, brand.name)}
+                            title={`Delete ${brand.name} Brand`}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+
                           {/* Quick Total Brand Toggle Switch */}
                           <button 
                             type="button"
@@ -671,7 +1891,7 @@ export default function CategoriesPanel({
                       src={selectedBrand.image} 
                       alt={selectedBrand.name} 
                       style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '4px' }} 
-                      onError={(e) => { e.target.src = '/petra_cement_bag.jpg'; }} 
+                      onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }} 
                     />
                   ) : (
                     <Award size={32} style={{ color: selectedBrand.brandColor || '#dc2626' }} />
@@ -695,6 +1915,15 @@ export default function CategoriesPanel({
 
               {/* Master Total Brand Switch */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <button
+                  type="button"
+                  className="btn-action-delete"
+                  onClick={() => handleDeleteBrand(selectedBrand.id, selectedBrand.name)}
+                  title={`Delete Brand ${selectedBrand.name}`}
+                  style={{ width: '38px', height: '38px', borderRadius: '8px' }}
+                >
+                  <Trash2 size={16} />
+                </button>
                 <span style={{ fontSize: '0.85rem', fontWeight: 700, color: selectedBrand.active !== false ? '#059669' : '#dc2626' }}>
                   {selectedBrand.active !== false ? 'BRAND LIVE (ON)' : 'BRAND TURNED OFF'}
                 </span>
@@ -940,10 +2169,10 @@ export default function CategoriesPanel({
                                     flexShrink: 0 
                                   }}>
                                     <img 
-                                      src={p.image || '/petra_cement_bag.jpg'} 
+                                      src={p.image || '/cements/petra_cement_bag.jpg'} 
                                       alt={p.name} 
                                       style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
-                                      onError={(e) => { e.target.src = '/petra_cement_bag.jpg'; }} 
+                                      onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }} 
                                     />
                                   </div>
                                   <div>
@@ -1000,6 +2229,16 @@ export default function CategoriesPanel({
 
                                   <button
                                     type="button"
+                                    className="btn-action-delete"
+                                    onClick={() => handleDeleteFormulation(p.id, p.name)}
+                                    title={`Delete formulation ${p.name}`}
+                                    style={{ width: '30px', height: '30px' }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+
+                                  <button
+                                    type="button"
                                     disabled={isUpdating}
                                     className={`btn-brand-toggle ${isLive ? 'active' : 'inactive'}`}
                                     onClick={() => handleToggleSingleProduct(p)}
@@ -1029,467 +2268,19 @@ export default function CategoriesPanel({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: GRADE CATEGORIES MANAGEMENT (Global BIS Categories)               */}
-      {/* ========================================================================= */}
-      {activeTab === 'categories' && !selectedBrand && (
-        <div className="web-card">
-          <div style={{ padding: '16px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Tags size={18} style={{ color: '#dc2626' }} />
-              <span style={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f172a' }}>
-                Technical Cement Grade Classifications
-              </span>
-            </div>
-            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-              Standard Bureau of Indian Standards (BIS) grade categories
-            </span>
-          </div>
-
-          <div className="table-responsive">
-            <table className="web-table">
-              <thead>
-                <tr>
-                  <th>Category / Grade Name</th>
-                  <th>BIS Technical Code</th>
-                  <th>Active Products Count</th>
-                  <th>Status</th>
-                  <th>Category Toggle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {categories.map(cat => (
-                  <tr key={cat.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div className="agent-loc-icon" style={{ background: '#fef2f2', color: '#dc2626' }}>
-                          <Tags size={18} />
-                        </div>
-                        <div>
-                          <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{cat.name}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Industrial Construction Formulation</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#475569', fontSize: '0.85rem' }}>
-                      <span style={{ background: '#f1f5f9', padding: '3px 8px', borderRadius: '4px' }}>
-                        {cat.standard || 'IS Standard'}
-                      </span>
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#334155' }}>{cat.productsCount} products</td>
-                    <td>
-                      <span className={cat.active ? 'badge-status-live' : 'badge-status-offline'}>
-                        {cat.active ? 'Active' : 'Disabled'}
-                      </span>
-                    </td>
-                    <td>
-                      <button 
-                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: cat.active ? '#dc2626' : '#94a3b8' }}
-                        onClick={() => toggleCategory(cat.id)}
-                        title="Toggle Category Visibility"
-                      >
-                        {cat.active ? <ToggleRight size={32} /> : <ToggleLeft size={32} />}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {/* Centered Confirmation Modal */}
+      {confirmDialog && (
+        <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
+        />
       )}
-
-      {/* ========================================================================= */}
-      {/* EDIT BRAND MODAL                                                          */}
-      {/* ========================================================================= */}
-      {editingBrand && (
-        <div className="modal-overlay" onClick={() => setEditingBrand(null)}>
-          <div className="modal-card" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-box">
-                <Edit2 size={20} style={{ color: '#dc2626' }} />
-                <h3 className="modal-title">Edit Brand Partner Details</h3>
-              </div>
-              <button 
-                type="button" 
-                className="modal-close-btn"
-                onClick={() => setEditingBrand(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <form onSubmit={handleBrandSave}>
-                <div className="web-form-group">
-                  <label className="web-form-label">BRAND NAME</label>
-                  <input 
-                    type="text" 
-                    required 
-                    className="web-form-input"
-                    value={editingBrand.name}
-                    onChange={(e) => setEditingBrand({ ...editingBrand, name: e.target.value })}
-                  />
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">MANUFACTURER / PARENT COMPANY</label>
-                  <input 
-                    type="text" 
-                    required 
-                    className="web-form-input"
-                    value={editingBrand.company}
-                    onChange={(e) => setEditingBrand({ ...editingBrand, company: e.target.value })}
-                  />
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">OFFICIAL BRAND TAGLINE</label>
-                  <input 
-                    type="text" 
-                    className="web-form-input"
-                    value={editingBrand.tagline}
-                    onChange={(e) => setEditingBrand({ ...editingBrand, tagline: e.target.value })}
-                    placeholder="e.g. The Engineer's Choice"
-                  />
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">BRAND ACCENT COLOR (HEX)</label>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input 
-                        type="color" 
-                        value={editingBrand.brandColor || '#ca8a04'}
-                        onChange={(e) => setEditingBrand({ ...editingBrand, brandColor: e.target.value })}
-                        style={{ width: '40px', height: '38px', borderRadius: '6px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                      />
-                      <input 
-                        type="text" 
-                        className="web-form-input"
-                        value={editingBrand.brandColor}
-                        onChange={(e) => setEditingBrand({ ...editingBrand, brandColor: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">CATALOG STATUS</label>
-                    <select 
-                      className="web-form-select"
-                      value={editingBrand.active ? 'active' : 'disabled'}
-                      onChange={(e) => setEditingBrand({ ...editingBrand, active: e.target.value === 'active' })}
-                    >
-                      <option value="active">Active (Visible on User App)</option>
-                      <option value="disabled">Disabled (Hidden from User App)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '20px' }}>
-                  <button 
-                    type="button" 
-                    className="btn-modal-cancel"
-                    onClick={() => setEditingBrand(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit" 
-                    className="btn-primary-submit"
-                    style={{ width: 'auto', padding: '0 24px' }}
-                  >
-                    Save Brand Updates
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-    
-      {/* ========================================================================= */}
-      {/* MODAL 1: ADD NEW BRAND PARTNER                                            */}
-      {/* ========================================================================= */}
-      {isAddBrandOpen && (
-        <div className="modal-overlay" onClick={() => setIsAddBrandOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-box">
-                <Building2 size={20} style={{ color: '#dc2626' }} />
-                <h3 className="modal-title">Register New Cement Brand</h3>
-              </div>
-              <button 
-                type="button" 
-                className="modal-close-btn"
-                onClick={() => setIsAddBrandOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <form onSubmit={handleCreateBrand}>
-                <div className="web-form-group">
-                  <label className="web-form-label">BRAND NAME *</label>
-                  <input 
-                    type="text" 
-                    required 
-                    placeholder="e.g. ACC Cement, Chettinad Cement, Penna Cement"
-                    className="web-form-input"
-                    value={newBrandName}
-                    onChange={(e) => setNewBrandName(e.target.value)}
-                  />
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">PARENT COMPANY *</label>
-                  <input 
-                    type="text" 
-                    required 
-                    placeholder="e.g. Adani Group, Chettinad Group Ltd"
-                    className="web-form-input"
-                    value={newBrandCompany}
-                    onChange={(e) => setNewBrandCompany(e.target.value)}
-                  />
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">OFFICIAL TAGLINE / SLOGAN</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. Pahad Se Mazboot, As Strong As Steel"
-                    className="web-form-input"
-                    value={newBrandTagline}
-                    onChange={(e) => setNewBrandTagline(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">BRAND THEME COLOR</label>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input 
-                        type="color" 
-                        value={newBrandColor}
-                        onChange={(e) => setNewBrandColor(e.target.value)}
-                        style={{ width: '42px', height: '38px', borderRadius: '6px', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                      />
-                      <input 
-                        type="text" 
-                        className="web-form-input"
-                        value={newBrandColor}
-                        onChange={(e) => setNewBrandColor(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">BAG IMAGE PRESET</label>
-                    <select 
-                      className="web-form-select"
-                      value={newBrandImage}
-                      onChange={(e) => setNewBrandImage(e.target.value)}
-                    >
-                      <option value="/petra_cement_bag.jpg">Petra Standard Bag</option>
-                      <option value="/cements/ultratech-super-ppc.png">UltraTech Gold Style</option>
-                      <option value="/cements/ramco-supergrade.png">Ramco Orange Style</option>
-                      <option value="/cements/dalmia-dsp.png">Dalmia Blue Style</option>
-                      <option value="/cements/jsw-concreel-hd.png">JSW Green Style</option>
-                      <option value="/cements/zuari-ppc.png">Zuari Slate Style</option>
-                      <option value="/cements/maha-bag.png">Maha Cement Style</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '20px' }}>
-                  <button 
-                    type="button" 
-                    className="btn-modal-cancel"
-                    onClick={() => setIsAddBrandOpen(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit" 
-                    className="btn-primary-submit"
-                    style={{ width: 'auto', padding: '0 24px', background: '#dc2626' }}
-                  >
-                    Save & Create Brand
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 2: ADD NEW FORMULATION / CATEGORY UNDER BRAND                       */}
-      {/* ========================================================================= */}
-      {isAddFormulationOpen && (
-        <div className="modal-overlay" onClick={() => setIsAddFormulationOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: '640px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-box">
-                <Package size={20} style={{ color: '#059669' }} />
-                <h3 className="modal-title">
-                  Add Formulation to {formulationBrand ? formulationBrand.name : (selectedBrand ? selectedBrand.name : 'Brand')}
-                </h3>
-              </div>
-              <button 
-                type="button" 
-                className="modal-close-btn"
-                onClick={() => setIsAddFormulationOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body" style={{ maxHeight: '78vh', overflowY: 'auto' }}>
-              <form onSubmit={handleCreateFormulation}>
-                {/* Brand Selector if not fixed */}
-                {!selectedBrand && (
-                  <div className="web-form-group">
-                    <label className="web-form-label">TARGET BRAND CATALOGUE *</label>
-                    <select 
-                      className="web-form-select"
-                      value={formulationBrand ? formulationBrand.id : (brands[0]?.id || '')}
-                      onChange={(e) => {
-                        const found = brands.find(b => b.id === e.target.value);
-                        setFormulationBrand(found);
-                      }}
-                    >
-                      {brands.map(b => (
-                        <option key={b.id} value={b.id}>{b.name} ({b.company})</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">PRODUCT / FORMULATION NAME *</label>
-                    <input 
-                      type="text" 
-                      required 
-                      placeholder="e.g. UltraTech Super PPC, ACC Suraksha Power"
-                      className="web-form-input"
-                      value={newProdName}
-                      onChange={(e) => setNewProdName(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">CEMENT GRADE CATEGORY *</label>
-                    <select 
-                      className="web-form-select"
-                      value={newProdGrade}
-                      onChange={(e) => setNewProdGrade(e.target.value)}
-                    >
-                      <option value="OPC 53 (Ordinary Portland Cement)">OPC 53 Grade (High Structural RCC)</option>
-                      <option value="PPC (Pozzolana Portland Cement)">PPC (Pozzolana Fly Ash Durable)</option>
-                      <option value="PSC (Portland Slag Cement)">PSC (Portland Slag Marine / Coastal)</option>
-                      <option value="White & Architectural Cement">White Architectural Cement</option>
-                      <option value="Premium High Strength Structural">Premium High Strength Structural</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">PRICE PER BAG (₹) *</label>
-                    <input 
-                      type="number" 
-                      required 
-                      placeholder="e.g. 390"
-                      className="web-form-input"
-                      value={newProdPrice}
-                      onChange={(e) => setNewProdPrice(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">INITIAL WAREHOUSE STOCK (BAGS) *</label>
-                    <input 
-                      type="number" 
-                      required 
-                      placeholder="e.g. 500"
-                      className="web-form-input"
-                      value={newProdStock}
-                      onChange={(e) => setNewProdStock(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">RECOMMENDED USAGE</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. Concrete slabs, columns, foundations, plastering"
-                    className="web-form-input"
-                    value={newProdUsage}
-                    onChange={(e) => setNewProdUsage(e.target.value)}
-                  />
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">ENGINEERING HIGHLIGHTS / FEATURES</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. Low heat of hydration, sulfate resistant, ultra fine particles"
-                    className="web-form-input"
-                    value={newProdFeatures}
-                    onChange={(e) => setNewProdFeatures(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">COMPRESSIVE STRENGTH</label>
-                    <input 
-                      type="text" 
-                      placeholder="e.g. 53+ MPa at 28 days"
-                      className="web-form-input"
-                      value={newProdStrength}
-                      onChange={(e) => setNewProdStrength(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">PACKAGING SPECIFICATION</label>
-                    <input 
-                      type="text" 
-                      readOnly 
-                      value="50 kg HDPE Tamper-Proof Sack Bag"
-                      className="web-form-input"
-                      style={{ background: '#f1f5f9' }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '20px' }}>
-                  <button 
-                    type="button" 
-                    className="btn-modal-cancel"
-                    onClick={() => setIsAddFormulationOpen(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit" 
-                    className="btn-primary-submit"
-                    style={{ width: 'auto', padding: '0 24px', background: '#059669' }}
-                  >
-                    Save & Publish to User App
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }

@@ -49,7 +49,7 @@ export class ProductService {
       shortDescription: product.shortDescription || '',
       description: product.description || product.shortDescription || '',
       price: product.price,
-      stock: product.stock !== undefined ? product.stock : 0,
+      stock: product.stock !== undefined ? product.stock : 100,
       status: product.status || 'active',
       featured: !!(product.isFeatured || product.featured),
       isFeatured: !!(product.isFeatured || product.featured),
@@ -136,19 +136,32 @@ export class ProductService {
   async createProduct(dto: CreateProductDto): Promise<ProductResponse> {
     const images = Array.isArray(dto.images) && dto.images.length > 0
       ? dto.images
-      : (dto.image ? [dto.image] : ['/cements/ultratech-super-ppc.png']);
+      : (dto.image ? [dto.image] : ['/cements/petra_cement_bag.jpg']);
+
+    let resolvedCategory: any = undefined;
+    if (dto.category) {
+      if (mongoose.Types.ObjectId.isValid(dto.category)) {
+        resolvedCategory = dto.category;
+      } else if (typeof dto.category === 'string' && dto.category.trim()) {
+        const cat = await Category.findOne({ name: new RegExp('^' + dto.category.trim() + '$', 'i') });
+        if (cat) {
+          resolvedCategory = cat._id;
+        }
+      }
+    }
 
     const newProduct = new Product({
       name: dto.name,
       subtitle: dto.subtitle || '',
-      brand: dto.brand || dto.specs?.brand || 'UltraTech Cement',
-      brandId: dto.brandId || 'ultratech',
-      category: dto.category || undefined,
+      brand: dto.brand || dto.specs?.brand || 'Petra Cement',
+      brandId: dto.brandId || 'petra',
+      category: resolvedCategory,
       images,
+      image: images[0],
       shortDescription: dto.shortDescription || '',
       description: dto.description || '',
       price: dto.price,
-      stock: dto.stock ?? 0,
+      stock: dto.stock ?? 100,
       isFeatured: !!(dto.isFeatured || dto.featured),
       status: dto.status || 'active',
       specs: dto.specs || {},
@@ -226,7 +239,7 @@ export class ProductService {
           brandId: 'ultratech',
           category: ppcCat._id,
           price: 400,
-          stock: 850,
+          stock: 100,
           images: ['/cements/ultratech-super-ppc.png'],
           status: 'active',
           specs: {
@@ -248,7 +261,7 @@ export class ProductService {
           brandId: 'ultratech',
           category: opcCat._id,
           price: 425,
-          stock: 1400,
+          stock: 100,
           images: ['/cements/ultratech-opc.jpg'],
           status: 'active',
           specs: {
@@ -270,7 +283,7 @@ export class ProductService {
           brandId: 'ramco',
           category: ppcCat._id,
           price: 390,
-          stock: 920,
+          stock: 100,
           images: ['/cements/ramco-supergrade.png'],
           status: 'active',
           specs: {
@@ -292,7 +305,7 @@ export class ProductService {
           brandId: 'dalmia',
           category: ppcCat._id,
           price: 395,
-          stock: 1100,
+          stock: 100,
           images: ['/cements/dalmia-dsp.png'],
           status: 'active',
           specs: {
@@ -314,7 +327,7 @@ export class ProductService {
           brandId: 'jsw',
           category: ppcCat._id,
           price: 390,
-          stock: 890,
+          stock: 100,
           images: ['/cements/jsw-concreel-hd.png'],
           status: 'active',
           specs: {
@@ -336,7 +349,7 @@ export class ProductService {
           brandId: 'zuari',
           category: ppcCat._id,
           price: 385,
-          stock: 610,
+          stock: 100,
           images: ['/cements/zuari-ppc.png'],
           status: 'active',
           specs: {

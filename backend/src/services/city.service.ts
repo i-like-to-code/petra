@@ -130,16 +130,21 @@ export class CityService {
     });
   }
 
-  async updateCity(id: string, data: { name?: string; active?: boolean; aliases?: string[] }): Promise<ICity> {
+  async updateCity(id: string, data: { name?: string; state?: string; active?: boolean; aliases?: string[] }): Promise<ICity> {
     const city = await City.findById(id);
     if (!city) throw createHttpError(404, 'City not found.');
 
     if (typeof data.name === 'string' && data.name.trim() && data.name.trim() !== city.name) {
       const oldName = city.name;
+      const clash = new RegExp('^' + escapeRegex(data.name.trim()) + '$', 'i');
+      if (await City.findOne({ _id: { $ne: city._id }, $or: [{ name: clash }, { aliases: clash }] })) {
+        throw createHttpError(409, `${data.name.trim()} already exists.`);
+      }
       city.name = data.name.trim();
       // Keep agents assigned to the renamed city
       await User.updateMany({ role: 'agent', city: oldName }, { city: city.name });
     }
+    if (typeof data.state === 'string' && data.state.trim()) city.state = data.state.trim();
     if (typeof data.active === 'boolean') city.active = data.active;
     if (Array.isArray(data.aliases)) city.aliases = data.aliases.map((a) => a.trim()).filter(Boolean);
     return city.save();

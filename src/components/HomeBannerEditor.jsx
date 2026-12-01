@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Save, Smartphone } from 'lucide-react';
+import { Smartphone } from 'lucide-react';
 import adminApi from '../services/api';
+import EditControls, { ReadOnlyFieldset } from './EditControls';
 
 // Must match HOME_BANNER_LIMITS in the backend settings service
 const LIMITS = { badge: 20, title: 50, buttonText: 16 };
@@ -17,6 +18,7 @@ export default function HomeBannerEditor() {
   const [banner, setBanner] = useState({ badge: '', title: '', buttonText: '' });
   const [saved, setSaved] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState(null);
 
   useEffect(() => {
@@ -31,6 +33,11 @@ export default function HomeBannerEditor() {
   const isDirty = !saved || FIELDS.some(({ key }) => (banner[key] || '') !== (saved[key] || ''));
   const isValid = FIELDS.every(({ key }) => banner[key]?.trim() && banner[key].trim().length <= LIMITS[key]);
 
+  const handleCancel = () => {
+    if (saved) setBanner(saved);
+    setEditing(false);
+  };
+
   const handleSave = async () => {
     setIsSaving(true);
     const res = await adminApi.updateHomeBanner(banner);
@@ -38,6 +45,7 @@ export default function HomeBannerEditor() {
     if (res?.success) {
       setSaved(res.data);
       setBanner(res.data);
+      setEditing(false);
       setMessage({ type: 'success', text: 'Banner saved. The app shows it the next time Home loads.' });
     } else {
       setMessage({ type: 'error', text: res?.message || 'Could not save the banner.' });
@@ -52,10 +60,19 @@ export default function HomeBannerEditor() {
           <div className="web-card-title">Home Screen Banner</div>
           <div className="web-card-subtitle">The offer banner customers see at the top of the app&apos;s Home screen</div>
         </div>
+        <EditControls
+          editing={editing}
+          onEdit={() => setEditing(true)}
+          onCancel={handleCancel}
+          onSave={handleSave}
+          canSave={!isSaving && isDirty && isValid}
+          isSaving={isSaving}
+        />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px', alignItems: 'start' }}>
         <div>
+          <ReadOnlyFieldset editing={editing}>
           {FIELDS.map(({ key, label, placeholder }) => {
             const value = banner[key] || '';
             const tooLong = value.length > LIMITS[key];
@@ -80,17 +97,9 @@ export default function HomeBannerEditor() {
             );
           })}
 
+          </ReadOnlyFieldset>
+
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn-quick-action"
-              onClick={handleSave}
-              disabled={isSaving || !isDirty || !isValid}
-              style={{ opacity: isSaving || !isDirty || !isValid ? 0.6 : 1 }}
-            >
-              <Save size={16} />
-              <span>{isSaving ? 'Saving...' : 'Save Banner'}</span>
-            </button>
             {message && (
               <span style={{ fontSize: '0.82rem', fontWeight: 600, color: message.type === 'success' ? '#166534' : '#b91c1c' }}>
                 {message.text}

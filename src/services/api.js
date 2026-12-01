@@ -33,14 +33,14 @@ export function setAdminSession(token, user) {
   try {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
-  } catch {}
+  } catch { }
 }
 
 export function clearAdminSession() {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
-  } catch {}
+  } catch { }
 }
 
 /**
@@ -86,6 +86,14 @@ export const adminApi = {
     body: JSON.stringify({ email: identifier, password }),
   }),
   getMe: () => request('/auth/me'),
+  forgotPassword: (identifier) => request('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ identifier }),
+  }),
+  resetPassword: (identifier, otp, newPassword) => request('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, otp, newPassword }),
+  }),
 
   // Brands API
   getBrands: (all = true) => request(`/admin/brands${all ? '' : '?all=false'}`),
@@ -101,6 +109,9 @@ export const adminApi = {
   toggleBrand: (id, active) => request(`/admin/brands/${id}/toggle`, {
     method: 'PATCH',
     body: JSON.stringify({ active }),
+  }),
+  deleteBrand: (id) => request(`/admin/brands/${id}`, {
+    method: 'DELETE',
   }),
 
   // Products API
@@ -147,14 +158,37 @@ export const adminApi = {
   // Orders API
   getOrders: (status) => request(`/admin/orders${status && status !== 'All' ? `?status=${status}` : ''}`),
   getOrderById: (id) => request(`/admin/orders/${id}`),
-  updateOrderStatus: (id, status) => request(`/admin/orders/${id}/status`, {
+  getPaymentProof: (orderId) => request(`/admin/orders/${encodeURIComponent(orderId)}/payment-proof`),
+  reviewPaymentProof: (orderId, action, reason = '') => request(`/admin/orders/${encodeURIComponent(orderId)}/payment-proof`, {
     method: 'PUT',
-    body: JSON.stringify({ status, orderStatus: status.toLowerCase() }),
+    body: JSON.stringify({ action, reason }),
   }),
-  // date: 'YYYY-MM-DD' to set, '' to clear; shown to the customer as the estimated arrival
-  updateOrderEta: (id, date) => request(`/admin/orders/${id}/status`, {
+  updateOrderStatus: (id, status, extra = {}) => request(`/admin/orders/${encodeURIComponent(id)}/status`, {
     method: 'PUT',
-    body: JSON.stringify({ estimatedDelivery: date || null }),
+    body: JSON.stringify({ ...extra, status, orderStatus: String(status).toLowerCase() }),
+  }),
+  // Accepts a 'YYYY-MM-DD' string (legacy) or { date, days }; both synced with backend and mobile app
+  updateOrderEta: (id, etaPayload) => {
+    const payload = typeof etaPayload === 'object' && etaPayload !== null
+      ? {
+        ...(etaPayload.date !== undefined ? { estimatedDelivery: etaPayload.date || null } : {}),
+        ...(etaPayload.days !== undefined
+          ? {
+            estimatedDeliveryDays:
+              etaPayload.days === '' || etaPayload.days === null ? null : Number(etaPayload.days),
+          }
+          : {}),
+      }
+      : { estimatedDelivery: etaPayload || null };
+
+    return request(`/admin/orders/${encodeURIComponent(id)}/status`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+  updateOrderPaymentStatus: (id, paymentStatus) => request(`/admin/orders/${encodeURIComponent(id)}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ paymentStatus }),
   }),
 
   // Customers Directory API
@@ -185,6 +219,15 @@ export const adminApi = {
   // Dashboard & Reports KPI Analytics API
   getDashboardStats: () => request('/admin/dashboard/stats'),
   getReports: () => request('/admin/dashboard/reports'),
+
+  // Admin Notifications API
+  getNotifications: (limit = 50) => request(`/admin/notifications?limit=${limit}`),
+  markNotificationRead: (id) => request(`/admin/notifications/${encodeURIComponent(id)}/read`, {
+    method: 'PATCH',
+  }),
+  markAllNotificationsRead: () => request('/admin/notifications/read-all', {
+    method: 'PATCH',
+  }),
 
   // Field Agent Management API
   getAgentStats: () => request('/admin/agents/stats'),
@@ -249,11 +292,40 @@ export const adminApi = {
     body: JSON.stringify(banner),
   }),
 
+  // Checkout settings for the mobile app ({ gstRate, creditCardEnabled })
+  getPaymentSettings: () => request('/admin/settings/payment'),
+  updatePaymentSettings: (settings) => request('/admin/settings/payment', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  }),
+
+  // Mobile Help & Support contact details ({ title, phoneNumber, phoneNumbers, email, emails })
+  getContactSettings: () => request('/admin/settings/contact'),
+  updateContactSettings: (contact) => request('/admin/settings/contact', {
+    method: 'PUT',
+    body: JSON.stringify(contact),
+  }),
+
   // Agent Commission Settings API ({ type: 'percent' | 'per_bag', value })
   getCommissionSettings: () => request('/admin/settings/commission'),
   updateCommissionSettings: (settings) => request('/admin/settings/commission', {
     method: 'PUT',
     body: JSON.stringify(settings),
+  }),
+
+  // Admin Profile & Security API
+  getProfile: () => request('/profile'),
+  updateProfile: (data) => request('/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  }),
+  requestPhoneOtp: (phone) => request('/profile/phone/request-otp', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  }),
+  changePassword: (data) => request('/profile/change-password', {
+    method: 'PUT',
+    body: JSON.stringify(data),
   }),
 };
 

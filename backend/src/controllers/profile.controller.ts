@@ -58,6 +58,42 @@ export class ProfileController {
   }
 
   /**
+   * POST /api/profile/phone/request-otp
+   * Email an OTP to confirm changing the mobile number
+   */
+  async requestPhoneOtp(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const email = await profileService.requestPhoneChangeOtp(req.user!.id, String(req.body.phone || ''));
+      const [name, domain] = email.split('@');
+      const masked = `${name.slice(0, 2)}***@${domain}`;
+      res.status(200).json({ success: true, message: `OTP sent to ${masked}.` });
+    } catch (error: any) {
+      if (error.statusCode) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
+   * DELETE /api/profile/account
+   * Delete the logged-in customer's account (password required)
+   */
+  async deleteAccount(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await profileService.deleteAccount(req.user!.id, String(req.body?.password || ''));
+      res.status(200).json({ success: true, message: 'Your account has been deleted.' });
+    } catch (error: any) {
+      if (error.statusCode) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  /**
    * PUT /api/profile/change-password
    * Change user password after verifying current password
    */

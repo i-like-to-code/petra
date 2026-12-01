@@ -72,7 +72,7 @@ const productSchema = new Schema<IProduct>(
       type: Number,
       required: [true, 'Available stock quantity is required'],
       min: [0, 'Stock cannot be negative'],
-      default: 0,
+      default: 100,
     },
     isFeatured: {
       type: Boolean,

@@ -11,11 +11,24 @@ import {
   BarChart3, 
   LogOut,
   MapPin,
+  User,
+  Smartphone,
+  ShieldCheck,
   X
 } from 'lucide-react';
 import PetraLogoMark from './PetraLogoMark';
 
-export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMobileMenuOpen, products = [], adminUser, onLogout }) {
+export default function Sidebar({
+  activeTab,
+  setActiveTab,
+  mobileMenuOpen,
+  setMobileMenuOpen,
+  products = [],
+  cancelledOrdersCount = 0,
+  unreadCancelCount = 0,
+  adminUser,
+  onLogout
+}) {
     const handleNavClick = (tab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
@@ -31,13 +44,13 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
     <aside className={`sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
       <div className="sidebar-header">
         <div className="sidebar-logo-group">
-          <div className="sidebar-logo">
-            <PetraLogoMark size={22} />
-          </div>
-          <div>
-            <div className="sidebar-brand-title">PETRA <span>CEMENTS</span></div>
-            <div className="sidebar-subtext">Admin Control Hub</div>
-          </div>
+          <PetraLogoMark 
+            variant="full" 
+            width={130}
+            className="sidebar-full-logo"
+            alt="Petra Cements Logo"
+          />
+          <span className="sidebar-hub-badge">ADMIN HUB</span>
         </div>
         <button 
           className="sidebar-mobile-close-btn"
@@ -97,7 +110,7 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
           onClick={() => handleNavClick('categories')}
         >
           <div className="nav-item-icon"><Tags size={18} /></div>
-          <span>Categories</span>
+          <span>Categories for User</span>
         </button>
 
         <button 
@@ -105,7 +118,22 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
           onClick={() => handleNavClick('orders')}
         >
           <div className="nav-item-icon"><ShoppingBag size={18} /></div>
-          <span>Orders</span>
+          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+            <span>Orders</span>
+            {(unreadCancelCount > 0 || cancelledOrdersCount > 0) && (
+              <span style={{
+                background: unreadCancelCount > 0 ? '#dc2626' : '#fee2e2',
+                color: unreadCancelCount > 0 ? '#ffffff' : '#b91c1c',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '1px 6px',
+                borderRadius: '10px',
+                marginLeft: '6px'
+              }}>
+                {unreadCancelCount > 0 ? `${unreadCancelCount} Cancelled` : `${cancelledOrdersCount} Cancelled`}
+              </span>
+            )}
+          </span>
         </button>
 
         <button 
@@ -121,7 +149,7 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
           onClick={() => handleNavClick('cities')}
         >
           <div className="nav-item-icon"><MapPin size={18} /></div>
-          <span>Cities & Commission</span>
+          <span>Active Agents & Location</span>
         </button>
 
         <button
@@ -129,7 +157,7 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
           onClick={() => handleNavClick('agents')}
         >
           <div className="nav-item-icon"><UserCheck size={18} /></div>
-          <span>Field Agents</span>
+          <span>Agency Fields</span>
         </button>
 
         <button 
@@ -147,11 +175,28 @@ export default function Sidebar({ activeTab, setActiveTab, mobileMenuOpen, setMo
           <div className="nav-item-icon"><BarChart3 size={18} /></div>
           <span>Reports & Insights</span>
         </button>
+
+        <button
+          className={`nav-item ${activeTab === 'appsettings' ? 'active' : ''}`}
+          onClick={() => handleNavClick('appsettings')}
+          title="Settings that show in the customer mobile app"
+        >
+          <div className="nav-item-icon"><Smartphone size={18} /></div>
+          <span>Mobile App Settings</span>
+        </button>
+
+        <button 
+          className={`nav-item ${activeTab === 'profile' ? 'active' : ''}`}
+          onClick={() => handleNavClick('profile')}
+        >
+          <div className="nav-item-icon"><User size={18} /></div>
+          <span>Admin Profile</span>
+        </button>
       </nav>
 
       <div className="sidebar-footer">
         <div className="user-profile-widget">
-          <div className="user-info">
+          <div className="user-info" onClick={() => handleNavClick('profile')} style={{ cursor: 'pointer' }} title="View & Edit Admin Profile">
             <div className="user-avatar-badge">{(adminUser?.fullName || 'Admin').charAt(0).toUpperCase()}</div>
             <div className="user-details">
               <span className="user-name">Welcome back, {adminUser?.fullName || 'Admin'}</span>

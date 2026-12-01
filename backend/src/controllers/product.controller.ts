@@ -124,14 +124,26 @@ export class ProductController {
    */
   async createProduct(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name, category, price, stock, images, image, shortDescription, description, status, featured, isFeatured }: CreateProductDto = req.body;
+      const { 
+        name, 
+        category, 
+        price, 
+        stock, 
+        images, 
+        image, 
+        shortDescription, 
+        description, 
+        status, 
+        featured, 
+        isFeatured,
+        brand,
+        brandId,
+        subtitle,
+        specs
+      }: CreateProductDto = req.body;
 
       if (!name || !name.trim()) {
         res.status(400).json({ success: false, message: 'Product name is required.' });
-        return;
-      }
-      if (!category || (typeof category === 'string' && !category.trim())) {
-        res.status(400).json({ success: false, message: 'Product category is required.' });
         return;
       }
       if (price === undefined || price === null || isNaN(Number(price))) {
@@ -147,20 +159,20 @@ export class ProductController {
         return;
       }
 
-      const imgList = Array.isArray(images) && images.length > 0 ? images : (image ? [image] : []);
-      if (imgList.length === 0) {
-        res.status(400).json({ success: false, message: 'At least one product image URL is required.' });
-        return;
-      }
+      const imgList = Array.isArray(images) && images.length > 0 ? images : (image ? [image] : ['/cements/petra_cement_bag.jpg']);
 
       const newProduct = await productService.createProduct({
         name,
         category,
+        brand,
+        brandId,
+        subtitle,
+        specs,
         price: Number(price),
-        stock: stock !== undefined ? Number(stock) : 0,
+        stock: stock !== undefined ? Number(stock) : 100,
         images: imgList,
-        shortDescription,
-        description,
+        shortDescription: shortDescription || subtitle || '',
+        description: description || '',
         status: status || 'active',
         featured: featured !== undefined ? featured : isFeatured,
       });

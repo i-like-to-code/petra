@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { User, IUser } from '../models/user.model';
 import { UserResponse, JwtPayload } from '../types/auth.types';
+import { serializeBusinessProfile } from '../utils/business-profile';
 
 export class AuthService {
   /**
@@ -122,12 +123,24 @@ export class AuthService {
    * Sanitize user document by excluding passwordHash
    */
   sanitizeUser(user: IUser): UserResponse {
+    const business = serializeBusinessProfile(user);
+    const hasBusinessProfile = Boolean(
+      business.shopAddress || business.gstDetails || business.panNumber || business.bankDetails
+    );
+
     return {
       id: user._id.toString(),
       fullName: user.fullName,
       email: user.email,
       phone: user.phone,
       role: user.role || 'user',
+      ...(user.role === 'agent'
+        ? {
+            city: user.city || '',
+            agentRole: user.agentRole || 'Field Sales Agent',
+          }
+        : {}),
+      ...(user.role === 'agent' || hasBusinessProfile ? business : {}),
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };

@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import ConfirmModal from './ConfirmModal';
+import adminApi from '../services/api';
 import { 
   CreditCard, 
   Download, 
@@ -9,64 +11,149 @@ import {
   Search, 
   FileText, 
   X, 
-  Printer, 
   Check, 
-  ArrowUpRight,
-  ShieldCheck,
-  Building2,
-  RefreshCw
+  RefreshCw,
+  RotateCcw
 } from 'lucide-react';
+
+const ORDER_PAYMENT_MODE_LABELS = {
+  upi: 'UPI & GPay',
+  netbanking: 'Net Banking',
+  credit_card: 'Credit Card',
+  card: 'Credit Card',
+  bank_transfer: 'Bank Transfer',
+  online: 'UPI / NetBanking',
+  cod: 'Cash on Delivery (COD)',
+};
+
+function deriveOrderPaymentStatus(ord) {
+  if (ord.paymentStatus === 'refunded') return 'Refunded';
+  if (ord.paymentStatus === 'refund_pending') return 'Refund Pending';
+  if (ord.paymentStatus === 'failed') return 'Failed';
+  if (ord.orderStatus === 'cancelled' || ord.status === 'Cancelled') {
+    if (ord.paymentStatus === 'paid' || ord.paymentStatus === 'partial') return 'Refund Pending';
+    return 'Pending';
+  }
+  return ord.paymentStatus === 'paid' ? 'Paid' : 'Pending';
+}
+
+function escapeReceiptHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export default function PaymentsPanel({ 
   payments = [], 
   setPayments, 
   onUpdatePaymentStatus,
+  onProofReviewed,
+  onCancelOrder,
+  onUpdateOrderStatus,
   orders = []
 }) {
+  const [confirmDialog, setConfirmDialog] = useState(null);
+
+  // UPI payment proof (UTR + screenshot) review
+  const [proofModal, setProofModal] = useState(null); // { orderNumber, loading, proof, error, busy }
+  const openProofReview = async (orderNumber) => {
+    setProofModal({ orderNumber, loading: true, proof: null, error: '', busy: false });
+    const res = await adminApi.getPaymentProof(orderNumber);
+    if (res?.success && res.data) {
+      setProofModal({ orderNumber, loading: false, proof: res.data, error: '', busy: false });
+    } else {
+      setProofModal({ orderNumber, loading: false, proof: null, error: res?.message || 'Could not load the payment proof.', busy: false });
+    }
+  };
+  const reviewProof = async (action) => {
+    let reason = '';
+    if (action === 'reject') {
+      reason = window.prompt('Reason for rejecting (shown to the customer):', 'Payment not received in the bank account.');
+      if (reason === null) return;
+    }
+    setProofModal((m) => ({ ...m, busy: true }));
+    const res = await adminApi.reviewPaymentProof(proofModal.orderNumber, action, reason);
+    if (res?.success) {
+      setProofModal(null);
+      if (onProofReviewed) await onProofReviewed();
+    } else {
+      setProofModal((m) => ({ ...m, busy: false, error: res?.message || 'Could not update the payment proof.' }));
+    }
+  };
+  const getSubmittedProofOrder = (pay) => {
+    if (!pay.orderCode || !Array.isArray(orders)) return null;
+    const order = orders.find((o) => o.orderNumber === pay.orderCode || o.code === pay.orderCode);
+    return order && order.paymentProof?.status === 'submitted' && order.orderStatus !== 'cancelled' ? order : null;
+  };
   // Timeframe Filter: 'week' | 'month' | 'year' | 'all'
   const [timeframe, setTimeframe] = useState('month');
   
-  // Status Filter: 'All' | 'Paid' | 'Pending' | 'Failed'
+  // Status Filter: 'All' | 'Paid' | 'Pending' | 'Refund Pending' | 'Refunded' | 'Failed'
   const [statusFilter, setStatusFilter] = useState('All');
   
   // Search Query
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Selected Payment for Receipt Modal
-  const [selectedReceipt, setSelectedReceipt] = useState(null);
+  // Stable reference timestamp for pure render/memo date formatting and timeframe math
+  const [nowMs] = useState(() => Date.now());
+  const currentYear = new Date(nowMs).getFullYear();
 
-  // Helper to parse payment date into a valid Date object
-  const parseDate = (item) => {
-    if (item.createdAt) {
-      const d = new Date(item.createdAt);
-      if (!isNaN(d.getTime())) return d;
+  const formatPayDateWithYear = (pay) => {
+    if (pay?.createdAt) {
+      const d = new Date(pay.createdAt);
+      if (!isNaN(d.getTime())) {
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      }
     }
-    if (item.date) {
-      const raw = String(item.date).trim();
-      const withYear = raw.includes('202') ? raw : `${raw} 2026`;
-      const d = new Date(withYear);
-      if (!isNaN(d.getTime())) return d;
+    if (pay?.date) {
+      const raw = String(pay.date).trim();
+      return /\b20\d{2}\b/.test(raw) ? raw : `${raw} ${currentYear}`;
     }
-    return new Date();
+    return 'Recent';
   };
 
   // Merge payments with any live user orders to guarantee ALL real user activity appears
   const allMergedPayments = useMemo(() => {
-    const list = [...payments];
-    const existingOrderCodes = new Set(list.map(p => p.orderCode).filter(Boolean));
+    const orderByCode = new Map();
+    if (Array.isArray(orders)) {
+      orders.forEach((ord) => {
+        const orderNum = String(ord.code || ord.orderNumber || '').replace(/^#+/, '');
+        if (orderNum) orderByCode.set(orderNum, ord);
+      });
+    }
+
+    const list = payments.map((pay) => {
+      const cleanCode = String(pay.orderCode || '').replace(/^#+/, '');
+      const matchedOrder = cleanCode ? orderByCode.get(cleanCode) : null;
+      if (matchedOrder) {
+        const derived = deriveOrderPaymentStatus(matchedOrder);
+        if (
+          ((derived === 'Refund Pending' || derived === 'Refunded') && pay.status !== derived) ||
+          (derived === 'Paid' && pay.status === 'Pending')
+        ) {
+          return { ...pay, status: derived };
+        }
+      }
+      return pay;
+    });
+
+    const existingOrderCodes = new Set(
+      list.map((p) => String(p.orderCode || '').replace(/^#+/, '')).filter(Boolean)
+    );
 
     // If an order from the user mobile app isn't already in payments list, dynamically append it
     if (Array.isArray(orders)) {
       orders.forEach(ord => {
-        const orderNum = ord.code || ord.orderNumber || '';
+        const orderNum = String(ord.code || ord.orderNumber || '').replace(/^#+/, '');
         if (orderNum && !existingOrderCodes.has(orderNum)) {
           const custName = ord.customer || (ord.shippingAddress && ord.shippingAddress.fullName) || 'Direct Customer';
           const initials = custName.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'CU';
           const num = typeof ord.totalAmount === 'number' ? ord.totalAmount : (parseInt(String(ord.amount || ord.totalAmount).replace(/[^0-9]/g, '')) || 0);
-          const payMode = ord.paymentMethod === 'online' ? 'UPI / NetBanking' : 
-                          ord.paymentMethod === 'cod' ? 'Cash on Delivery (COD)' : 
-                          ord.paymentMethod === 'bank_transfer' ? 'Bank NEFT' : 'Online Payment';
-          const status = ord.paymentStatus === 'paid' ? 'Paid' : (ord.paymentStatus === 'failed' ? 'Failed' : 'Pending');
+          const payMode = ORDER_PAYMENT_MODE_LABELS[String(ord.paymentMethod || '').toLowerCase()] || 'Online Payment';
+          const status = deriveOrderPaymentStatus(ord);
 
           list.push({
             id: ord.id || ord._id || orderNum,
@@ -80,7 +167,7 @@ export default function PaymentsPanel({
             status,
             orderCode: orderNum,
             referenceId: `UPI-${orderNum.replace(/[^0-9]/g, '') || '9820'}`,
-            createdAt: ord.createdAt || new Date().toISOString(),
+            createdAt: ord.createdAt || new Date(nowMs).toISOString(),
           });
           existingOrderCodes.add(orderNum);
         }
@@ -88,16 +175,27 @@ export default function PaymentsPanel({
     }
 
     return list;
-  }, [payments, orders]);
+  }, [payments, orders, nowMs]);
 
   // Filter payments by selected Timeframe (Week / Month / Year / All)
   const timeframePayments = useMemo(() => {
-    const now = new Date('2026-10-17T12:00:00'); // Align with current calendar date
+    const now = new Date(nowMs);
 
     return allMergedPayments.filter(pay => {
       if (timeframe === 'all') return true;
 
-      const pDate = parseDate(pay);
+      let pDate = null;
+      if (pay.createdAt) {
+        const d = new Date(pay.createdAt);
+        if (!isNaN(d.getTime())) pDate = d;
+      }
+      if (!pDate && pay.date) {
+        const raw = String(pay.date).trim();
+        const withYear = /\b20\d{2}\b/.test(raw) ? raw : `${raw} ${currentYear}`;
+        const d = new Date(withYear);
+        if (!isNaN(d.getTime())) pDate = d;
+      }
+      if (!pDate) pDate = now;
       const diffMs = now.getTime() - pDate.getTime();
       const diffDays = diffMs / (1000 * 60 * 60 * 24);
 
@@ -121,7 +219,7 @@ export default function PaymentsPanel({
 
       return true;
     });
-  }, [allMergedPayments, timeframe]);
+  }, [allMergedPayments, timeframe, nowMs, currentYear]);
 
   // KPI Calculations based on the active timeframe
   const totalPaid = useMemo(() => {
@@ -141,19 +239,40 @@ export default function PaymentsPanel({
     ? ((totalPaid / totalOverall) * 100).toFixed(1) + '%' 
     : '100.0%';
 
+  // Payments whose order has been delivered
+  const deliveredCodes = useMemo(() => {
+    const set = new Set();
+    (Array.isArray(orders) ? orders : []).forEach((o) => {
+      if (o.orderStatus === 'delivered' || o.status === 'Delivered') {
+        if (o.orderNumber) set.add(o.orderNumber);
+        if (o.code) set.add(o.code);
+      }
+    });
+    return set;
+  }, [orders]);
+  const isDelivered = (pay) => Boolean(pay.orderCode) && deliveredCodes.has(pay.orderCode);
+
   // Status counters for the current timeframe
   const counts = useMemo(() => ({
     All: timeframePayments.length,
-    Paid: timeframePayments.filter(p => p.status === 'Paid').length,
+    Delivered: timeframePayments.filter(isDelivered).length,
+    Paid: timeframePayments.filter(p => p.status === 'Paid' && !isDelivered(p)).length,
     Pending: timeframePayments.filter(p => p.status === 'Pending').length,
+    'Refund Pending': timeframePayments.filter(p => p.status === 'Refund Pending').length,
+    Refunded: timeframePayments.filter(p => p.status === 'Refunded').length,
     Failed: timeframePayments.filter(p => p.status === 'Failed').length,
-  }), [timeframePayments]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [timeframePayments, deliveredCodes]);
 
   // Final Filtered list matching Status and Search query
   const displayPayments = useMemo(() => {
     return timeframePayments.filter(pay => {
       // Status filter
-      if (statusFilter !== 'All' && pay.status !== statusFilter) return false;
+      if (statusFilter === 'Delivered') {
+        if (!isDelivered(pay)) return false;
+      } else if (statusFilter === 'Paid') {
+        if (pay.status !== 'Paid' || isDelivered(pay)) return false;
+      } else if (statusFilter !== 'All' && pay.status !== statusFilter) return false;
 
       // Search filter
       if (searchQuery.trim()) {
@@ -167,7 +286,51 @@ export default function PaymentsPanel({
       }
       return true;
     });
-  }, [timeframePayments, statusFilter, searchQuery]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeframePayments, statusFilter, searchQuery, deliveredCodes]);
+
+  // The live order behind a payment row, if it can still be cancelled
+  const findCancellableOrder = (pay) => {
+    if (!pay.orderCode || !Array.isArray(orders)) return null;
+    const order = orders.find((o) => o.orderNumber === pay.orderCode || o.code === pay.orderCode);
+    if (!order || order.status === 'Cancelled' || order.status === 'Delivered' || order.orderStatus === 'cancelled' || order.orderStatus === 'delivered') return null;
+    return order;
+  };
+
+  // Live, non-cancelled order behind a payment row (its Paid / Delivered state can be switched)
+  const findLinkedOrder = (pay) => {
+    if (!pay.orderCode || !Array.isArray(orders)) return null;
+    const order = orders.find((o) => o.orderNumber === pay.orderCode || o.code === pay.orderCode);
+    if (!order || order.status === 'Cancelled' || order.orderStatus === 'cancelled') return null;
+    return order;
+  };
+
+  // Paid <-> Delivered: Delivered marks the order delivered, Paid puts it back to a placed (pending) order
+  const handleSwitchPaidDelivered = async (order, value) => {
+    if (!onUpdateOrderStatus) return;
+    await onUpdateOrderStatus(order.id || order._id || order.code, value === 'Delivered' ? 'Delivered' : 'Pending');
+  };
+
+  const handleCancelOrder = (pay, order) => {
+    const code = String(pay.orderCode).replace(/^#+/, '');
+    setConfirmDialog({
+      title: `Are you sure you want to cancel Order ${code}?`,
+      itemName: `Order ${code}`,
+      confirmText: 'Yes',
+      variant: 'warning',
+      showReasonInput: true,
+      reasonLabel: 'Cancellation Reason (Optional)',
+      reasonPlaceholder: 'Enter reason for cancelling this order...',
+      onConfirm: async (enteredReason) => {
+        const reason = typeof enteredReason === 'string' && enteredReason.trim() ? enteredReason.trim() : 'Cancelled by admin';
+        if (onCancelOrder) {
+          const ok = await onCancelOrder(order.id || order._id || order.code, reason);
+          if (ok === false) return;
+        }
+        setConfirmDialog(null);
+      }
+    });
+  };
 
   const handleStatusChange = (id, newStatus) => {
     if (onUpdatePaymentStatus) {
@@ -188,7 +351,7 @@ export default function PaymentsPanel({
       `"${p.orderCode || 'N/A'}"`,
       `"${(p.name || '').replace(/"/g, '""')}"`,
       `"${p.mode || 'UPI'}"`,
-      `"${p.date || ''} 2026"`,
+      `"${formatPayDateWithYear(p)}"`,
       p.numericAmount || parseInt(String(p.amount).replace(/[^0-9]/g, '')) || 0,
       `"${p.status || 'Paid'}"`
     ]);
@@ -212,9 +375,28 @@ export default function PaymentsPanel({
       return;
     }
 
-    const ref = pay.referenceId || `TXN-${Date.now().toString().slice(-6)}`;
-    const amt = pay.amount || '₹0';
-    const dateStr = pay.date ? `${pay.date} 2026` : '17 Oct 2026';
+    const ref = escapeReceiptHtml(pay.referenceId || `TXN-${nowMs.toString().slice(-6)}`);
+    const amt = escapeReceiptHtml(pay.amount || '₹0');
+    const dateStr = escapeReceiptHtml(formatPayDateWithYear(pay));
+    const customerName = escapeReceiptHtml(pay.name || 'Contractor');
+    const modeLabel = escapeReceiptHtml(pay.mode || 'UPI / NetBanking');
+    const orderCodeLabel = escapeReceiptHtml(pay.orderCode || 'Direct Dispatch');
+
+    const isRefundedRow = pay.status === 'Refunded';
+    const isRefundPendingRow = pay.status === 'Refund Pending';
+    const badgeText = isRefundedRow
+      ? 'REFUND COMPLETED'
+      : isRefundPendingRow
+        ? 'REFUND PENDING (48H)'
+        : 'RECONCILED PAID';
+    const badgeStyle = isRefundPendingRow
+      ? 'background: #fef3c7; color: #92400e;'
+      : 'background: #dcfce7; color: #166534;';
+    const totalLabel = isRefundedRow
+      ? 'Gross Refunded Amount:'
+      : isRefundPendingRow
+        ? 'Refundable Amount:'
+        : 'Gross Settled Amount:';
 
     printWindow.document.write(`
       <!DOCTYPE html>
@@ -232,7 +414,7 @@ export default function PaymentsPanel({
           .item-value { font-size: 15px; font-weight: 600; color: #0f172a; }
           .total-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-top: 20px; }
           .total-row { display: flex; justify-content: space-between; font-size: 18px; font-weight: 800; color: #dc2626; }
-          .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; background: #dcfce7; color: #166534; }
+          .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; ${badgeStyle} }
           .footer { text-align: center; margin-top: 30px; font-size: 12px; color: #94a3b8; }
           @media print { body { padding: 0; } .receipt-box { border: none; } }
         </style>
@@ -241,11 +423,12 @@ export default function PaymentsPanel({
         <div class="receipt-box">
           <div class="header">
             <div>
-              <div class="logo">PETRA <span>CEMENTS</span></div>
+              <img src="${window.location.origin}/petra-logo.png" alt="Petra Cements" style="height: 44px; max-width: 200px; object-fit: contain; margin-bottom: 6px; display: block;" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='block';" />
+              <div class="logo" style="display: none;">PETRA <span>CEMENTS</span></div>
               <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Official Payment & Settlement Voucher</div>
             </div>
             <div style="text-align: right;">
-              <span class="badge">RECONCILED PAID</span>
+              <span class="badge">${badgeText}</span>
               <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Ref: ${ref}</div>
             </div>
           </div>
@@ -253,11 +436,11 @@ export default function PaymentsPanel({
           <div class="grid">
             <div>
               <div class="item-label">Customer / Contractor</div>
-              <div class="item-value">${pay.name || 'Contractor'}</div>
+              <div class="item-value">${customerName}</div>
             </div>
             <div>
               <div class="item-label">Payment Mode</div>
-              <div class="item-value">${pay.mode || 'UPI / NetBanking'}</div>
+              <div class="item-value">${modeLabel}</div>
             </div>
             <div>
               <div class="item-label">Transaction Date</div>
@@ -265,13 +448,13 @@ export default function PaymentsPanel({
             </div>
             <div>
               <div class="item-label">Order Code</div>
-              <div class="item-value">${pay.orderCode || 'Direct Dispatch'}</div>
+              <div class="item-value">${orderCodeLabel}</div>
             </div>
           </div>
 
           <div class="total-card">
             <div class="total-row">
-              <span>Gross Settled Amount:</span>
+              <span>${totalLabel}</span>
               <span>${amt}</span>
             </div>
           </div>
@@ -455,7 +638,9 @@ export default function PaymentsPanel({
             <span className="kpi-label">Pending Collection ({timeframeLabel})</span>
             <span className="kpi-value">₹{totalPending.toLocaleString('en-IN')}</span>
             <span className="kpi-sub" style={{ color: '#92400e', fontWeight: 600 }}>
-              Awaiting Settlement
+              {counts['Refund Pending'] > 0
+                ? `Awaiting Settlement · ${counts['Refund Pending']} refund${counts['Refund Pending'] > 1 ? 's' : ''} due`
+                : 'Awaiting Settlement'}
             </span>
           </div>
           <div className="kpi-icon-box" style={{ background: '#fef3c7', color: '#b45309', borderColor: '#fde68a' }}>
@@ -485,7 +670,7 @@ export default function PaymentsPanel({
           <div>
             <h3 className="web-card-title">Transaction Log ({timeframeLabel})</h3>
             <span className="web-card-subtitle">
-              Live user payments & settlements for cement dispatches · {displayPayments.length} transactions
+              Live user payments &amp; settlements for cement dispatches · {displayPayments.length} transactions
             </span>
           </div>
 
@@ -528,8 +713,11 @@ export default function PaymentsPanel({
         <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
           {[
             { id: 'All', label: 'All', count: counts.All },
-            { id: 'Paid', label: 'Paid / Settled', count: counts.Paid },
+            { id: 'Paid', label: 'Paid', count: counts.Paid },
+            { id: 'Delivered', label: 'Delivered', count: counts.Delivered },
             { id: 'Pending', label: 'Pending', count: counts.Pending },
+            { id: 'Refund Pending', label: 'Refund Pending', count: counts['Refund Pending'] },
+            { id: 'Refunded', label: 'Refunded', count: counts.Refunded },
             { id: 'Failed', label: 'Failed', count: counts.Failed },
           ].map(chip => (
             <button
@@ -581,15 +769,21 @@ export default function PaymentsPanel({
                 </tr>
               ) : (
                 displayPayments.map(pay => {
-                  const isPaid = pay.status === 'Paid';
+                  // Delivered orders show "Delivered"; otherwise a paid, placed order shows "Paid"
+                  const isDeliveredRow = isDelivered(pay) && !['Refund Pending', 'Refunded', 'Failed'].includes(pay.status);
+                  const isSettled = pay.status === 'Paid';
+                  const isPaid = isSettled && !isDeliveredRow;
                   const isPending = pay.status === 'Pending';
+                  const statusOrder = findLinkedOrder(pay);
+                  const isRefundPending = pay.status === 'Refund Pending';
+                  const isRefunded = pay.status === 'Refunded';
                   const isFailed = pay.status === 'Failed';
                   const payAmount = pay.numericAmount 
                     ? `₹${pay.numericAmount.toLocaleString('en-IN')}` 
                     : pay.amount;
 
                   return (
-                    <tr key={pay.id || pay._id || pay.referenceId}>
+                    <tr key={pay.id || pay._id || pay.referenceId || pay.orderCode}>
                       {/* Customer / Firm */}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -622,7 +816,7 @@ export default function PaymentsPanel({
                                 border: '1px solid #e2e8f0',
                                 fontWeight: 700
                               }}>
-                                {pay.orderCode}
+                                {String(pay.orderCode).replace(/^#+/, '')}
                               </span>
                             )}
                           </div>
@@ -636,7 +830,7 @@ export default function PaymentsPanel({
 
                       {/* Transaction Date */}
                       <td style={{ color: '#64748b', fontSize: '0.84rem' }}>
-                        {pay.date ? `${pay.date} 2026` : 'Recent'}
+                        {formatPayDateWithYear(pay)}
                       </td>
 
                       {/* Amount */}
@@ -646,14 +840,85 @@ export default function PaymentsPanel({
 
                       {/* Status Badge */}
                       <td>
-                        {isPaid && (
+                        {(isPaid || isDeliveredRow) && statusOrder && (
+                          <select
+                            value={isDeliveredRow ? 'Delivered' : 'Paid'}
+                            onChange={(e) => handleSwitchPaidDelivered(statusOrder, e.target.value)}
+                            title="Change status"
+                            style={{
+                              appearance: 'none',
+                              WebkitAppearance: 'none',
+                              cursor: 'pointer',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              padding: '5px 26px 5px 10px',
+                              borderRadius: '999px',
+                              outline: 'none',
+                              background: `${isDeliveredRow ? '#eff6ff' : '#dcfce7'} url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23475569' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center`,
+                              color: isDeliveredRow ? '#1d4ed8' : '#166534',
+                              border: `1px solid ${isDeliveredRow ? '#bfdbfe' : '#bbf7d0'}`,
+                            }}
+                          >
+                            <option value="Paid">Paid</option>
+                            <option value="Delivered">Delivered</option>
+                          </select>
+                        )}
+                        {isPaid && !statusOrder && (
                           <span className="badge-paid" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <CheckCircle2 size={12} /> Paid
                           </span>
                         )}
-                        {isPending && (
+                        {isDeliveredRow && !statusOrder && (
+                          <span style={{
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            border: '1px solid #bfdbfe'
+                          }}>
+                            <CheckCircle2 size={12} /> Delivered
+                          </span>
+                        )}
+                        {isPending && !isDeliveredRow && (
                           <span className="badge-pending" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                             <Clock size={12} /> Pending
+                          </span>
+                        )}
+                        {isRefundPending && (
+                          <span style={{
+                            background: '#fffbeb',
+                            color: '#b45309',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            border: '1px solid #fde68a'
+                          }}>
+                            <Clock size={12} /> Refund Pending (48h)
+                          </span>
+                        )}
+                        {isRefunded && (
+                          <span style={{
+                            background: '#ecfdf5',
+                            color: '#047857',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            border: '1px solid #a7f3d0'
+                          }}>
+                            <RotateCcw size={12} /> Refunded
                           </span>
                         )}
                         {isFailed && (
@@ -677,7 +942,7 @@ export default function PaymentsPanel({
                       {/* Action */}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          {isPaid && (
+                          {isSettled && (
                             <>
                               <span style={{ fontSize: '0.74rem', color: '#059669', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                                 <Check size={12} /> Settled
@@ -694,8 +959,21 @@ export default function PaymentsPanel({
                             </>
                           )}
 
-                          {isPending && (
-                            <button 
+                          {isPending && getSubmittedProofOrder(pay) && (
+                            <button
+                              type="button"
+                              className="btn-quick-action"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem', background: '#2563eb', borderColor: '#1d4ed8', color: '#fff' }}
+                              onClick={() => openProofReview(pay.orderCode)}
+                              title="Customer uploaded transaction ID + screenshot - verify in your bank account"
+                            >
+                              <FileText size={12} style={{ marginRight: '4px' }} /> Review Payment Proof
+                            </button>
+                          )}
+
+                          {isPending && !getSubmittedProofOrder(pay) && (
+                            <button
+                              type="button"
                               className="btn-quick-action"
                               style={{ padding: '4px 10px', fontSize: '0.74rem', background: '#10b981', borderColor: '#059669', color: '#fff' }}
                               onClick={() => handleStatusChange(pay.id || pay._id, 'Paid')}
@@ -704,8 +982,38 @@ export default function PaymentsPanel({
                             </button>
                           )}
 
+                          {isRefundPending && (
+                            <button
+                              type="button"
+                              className="btn-quick-action"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem', background: '#059669', borderColor: '#047857', color: '#fff' }}
+                              onClick={() => handleStatusChange(pay.id || pay._id, 'Refunded')}
+                              title="Mark customer 48-hour refund as completed"
+                            >
+                              <RotateCcw size={12} style={{ marginRight: '4px' }} /> Mark Refunded
+                            </button>
+                          )}
+
+                          {isRefunded && (
+                            <>
+                              <span style={{ fontSize: '0.74rem', color: '#047857', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                                <Check size={12} /> Refunded
+                              </span>
+                              <button
+                                type="button"
+                                className="btn-receipt-action"
+                                onClick={() => handlePrintReceipt(pay)}
+                                title="Print refund voucher"
+                              >
+                                <FileText size={11} />
+                                <span>Receipt</span>
+                              </button>
+                            </>
+                          )}
+
                           {isFailed && (
                             <button 
+                              type="button"
                               className="btn-quick-action"
                               style={{ padding: '4px 10px', fontSize: '0.74rem', background: '#f1f5f9', borderColor: '#cbd5e1', color: '#0f172a' }}
                               onClick={() => handleStatusChange(pay.id || pay._id, 'Pending')}
@@ -713,6 +1021,20 @@ export default function PaymentsPanel({
                               <RefreshCw size={11} style={{ marginRight: '4px' }} /> Retry
                             </button>
                           )}
+
+                          {(() => {
+                            const cancellable = findCancellableOrder(pay);
+                            return cancellable ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCancelOrder(pay, cancellable)}
+                                title="Cancel this order"
+                                style={{ padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, borderRadius: '6px', cursor: 'pointer', background: '#fff', color: '#dc2626', border: '1px solid #fecaca', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <XCircle size={12} /> Cancel
+                              </button>
+                            ) : null;
+                          })()}
                         </div>
                       </td>
                     </tr>
@@ -723,6 +1045,78 @@ export default function PaymentsPanel({
           </table>
         </div>
       </div>
+
+      {proofModal && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+          onClick={() => !proofModal.busy && setProofModal(null)}
+        >
+          <div
+            style={{ background: '#fff', borderRadius: '14px', width: '100%', maxWidth: '460px', maxHeight: '90vh', overflowY: 'auto', padding: '22px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>Payment proof - #{proofModal.orderNumber}</h3>
+              <button type="button" onClick={() => setProofModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
+            </div>
+            {proofModal.loading && <p>Loading...</p>}
+            {proofModal.error && <p style={{ color: '#dc2626', fontWeight: 600 }}>{proofModal.error}</p>}
+            {proofModal.proof && (
+              <>
+                <div style={{ background: '#f8fafc', borderRadius: '10px', padding: '12px 14px', marginBottom: '12px', fontSize: '0.88rem' }}>
+                  <div>Amount to receive: <b>₹{Number(proofModal.proof.totalAmount || 0).toLocaleString('en-IN')}</b></div>
+                  <div>UTR / Transaction ID: <b style={{ letterSpacing: '1px' }}>{proofModal.proof.utr}</b></div>
+                  <div style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '4px' }}>
+                    Check this UTR and amount in your bank account before verifying.
+                  </div>
+                </div>
+                {proofModal.proof.screenshot && (
+                  <img
+                    src={proofModal.proof.screenshot}
+                    alt="Payment screenshot"
+                    style={{ width: '100%', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '14px' }}
+                  />
+                )}
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    disabled={proofModal.busy}
+                    onClick={() => reviewProof('verify')}
+                    className="btn-quick-action"
+                    style={{ flex: 1, justifyContent: 'center', background: '#10b981', borderColor: '#059669', color: '#fff' }}
+                  >
+                    <CheckCircle2 size={14} style={{ marginRight: '6px' }} /> Verify &amp; mark Paid
+                  </button>
+                  <button
+                    type="button"
+                    disabled={proofModal.busy}
+                    onClick={() => reviewProof('reject')}
+                    className="btn-quick-action"
+                    style={{ flex: 1, justifyContent: 'center', background: '#fff', borderColor: '#dc2626', color: '#dc2626' }}
+                  >
+                    <XCircle size={14} style={{ marginRight: '6px' }} /> Reject
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {confirmDialog && (
+      <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          showReasonInput={confirmDialog.showReasonInput}
+          reasonLabel={confirmDialog.reasonLabel}
+          reasonPlaceholder={confirmDialog.reasonPlaceholder}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
+        />
+      )}
     </div>
   );
 }

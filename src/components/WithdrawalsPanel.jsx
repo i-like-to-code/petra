@@ -37,8 +37,13 @@ export default function WithdrawalsPanel({ onChanged }) {
   }, [filter]);
 
   const handleApprove = async (req) => {
+    const bank = req.agent?.bankDetails;
+    const bankSummary = bank?.accountNumber
+      ? `\nBank: ${bank.bankName} (${bank.branchName})\nA/c holder: ${bank.companyName}\nA/c No: ${bank.accountNumber}\nIFSC: ${bank.ifscCode}\n`
+      : '\nNote: Agent has not added bank details yet.\n';
+
     const reference = window.prompt(
-      `Approve payout of ${formatINR(req.amount)} to ${req.agent?.fullName || 'this agent'}?\n\nEnter the payment reference (UPI / bank transaction ID), or leave blank:`,
+      `Approve payout of ${formatINR(req.amount)} to ${req.agent?.fullName || 'this agent'}?${bankSummary}\nEnter the payment reference (UPI / bank transaction ID), or leave blank:`,
       ''
     );
     if (reference === null) return; // cancelled
@@ -100,6 +105,7 @@ export default function WithdrawalsPanel({ onChanged }) {
           <thead>
             <tr>
               <th>Agent</th>
+              <th>Bank Payout Details</th>
               <th>Amount</th>
               <th>Orders</th>
               <th>Requested</th>
@@ -109,10 +115,10 @@ export default function WithdrawalsPanel({ onChanged }) {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={6} style={{ textAlign: 'center', color: '#64748b' }}>Loading requests...</td></tr>
+              <tr><td colSpan={7} style={{ textAlign: 'center', color: '#64748b' }}>Loading requests...</td></tr>
             ) : requests.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748b' }}>
                   <Wallet size={32} color="#cbd5e1" style={{ display: 'block', margin: '0 auto 8px' }} />
                   {filter === 'Pending' ? 'No withdrawal requests waiting for approval.' : 'No withdrawal requests here.'}
                 </td>
@@ -120,6 +126,7 @@ export default function WithdrawalsPanel({ onChanged }) {
             ) : (
               requests.map((req) => {
                 const st = STATUS_STYLE[req.status];
+                const bank = req.agent?.bankDetails;
                 return (
                   <tr key={req.id}>
                     <td>
@@ -127,6 +134,24 @@ export default function WithdrawalsPanel({ onChanged }) {
                       <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                         {[req.agent?.city, req.agent?.phone].filter(Boolean).join(' · ')}
                       </div>
+                    </td>
+                    <td>
+                      {bank?.accountNumber ? (
+                        <div style={{ fontSize: '0.78rem', lineHeight: 1.45 }}>
+                          <div style={{ fontWeight: 700, color: '#0f172a' }}>{bank.companyName}</div>
+                          <div style={{ fontFamily: 'monospace', color: '#334155', fontWeight: 700 }}>
+                            A/c: {bank.accountNumber} · {bank.ifscCode}
+                          </div>
+                          <div style={{ color: '#64748b' }}>
+                            {bank.bankName}{bank.branchName ? `, ${bank.branchName}` : ''}
+                            {req.agent?.panNumber ? ` · PAN: ${req.agent.panNumber}` : ''}
+                          </div>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '3px 8px', borderRadius: '999px' }}>
+                          Bank details missing
+                        </span>
+                      )}
                     </td>
                     <td style={{ fontWeight: 800, color: '#047857', fontSize: '0.95rem' }}>{formatINR(req.amount)}</td>
                     <td>{req.orderCount}</td>

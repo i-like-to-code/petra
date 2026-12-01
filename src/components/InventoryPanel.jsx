@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { 
+  ArrowLeft,
   Warehouse, 
   Package, 
   AlertTriangle, 
@@ -7,6 +8,7 @@ import {
   XCircle, 
   Search, 
   Plus, 
+  Minus,
   Edit3, 
   TrendingUp, 
   RefreshCw, 
@@ -169,6 +171,171 @@ export default function InventoryPanel({
     setAdjustModalProduct(null);
     setAdjustAmount('');
   };
+
+
+  // FULL PAGE VIEW: ADJUST WAREHOUSE STOCK
+  if (adjustModalProduct) {
+    return (
+      <div className="fullpage-panel">
+        <div className="fullpage-topbar">
+          <button
+            type="button"
+            onClick={() => setAdjustModalProduct(null)}
+            className="fullpage-back-btn"
+          >
+            <ArrowLeft size={18} />
+            <span>Back to Warehouse Inventory</span>
+          </button>
+        </div>
+
+        <div className="fullpage-card">
+          <div className="fullpage-card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}>
+                <Boxes size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  Adjust Warehouse Stock: {adjustModalProduct.name}
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                  {adjustModalProduct.brand || 'Cement'} • Instant real-time catalog allocation
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleManualAdjustSubmit}>
+            <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '20px' }}>
+              <div style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '12px',
+                padding: '20px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '16px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  <img
+                    src={adjustModalProduct.image || '/cements/petra_cement_bag.jpg'}
+                    alt={adjustModalProduct.name}
+                    style={{ width: '56px', height: '64px', objectFit: 'contain', background: '#ffffff', borderRadius: '8px', padding: '4px', border: '1px solid #e2e8f0' }}
+                  />
+                  <div>
+                    <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 700 }}>CURRENT WAREHOUSE STOCK</div>
+                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
+                      {getNumericStock(adjustModalProduct).toLocaleString('en-IN')} Bags
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 700 }}>PRICE PER BAG</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#dc2626', marginTop: '2px' }}>
+                    {adjustModalProduct.price || '₹400/bag'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="web-form-group">
+                <label className="web-form-label">SET NEW EXACT WAREHOUSE STOCK QUANTITY (BAGS) *</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="web-form-input"
+                  value={adjustAmount}
+                  onChange={(e) => setAdjustAmount(e.target.value)}
+                  placeholder="Enter total available bags (e.g. 1200)"
+                  required
+                  style={{ fontSize: '1.25rem', fontWeight: 800, padding: '14px 16px' }}
+                />
+                <span style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '6px', display: 'block' }}>
+                  Customers and field sales agents immediately see the updated inventory allocation in the mobile app.
+                </span>
+              </div>
+
+              {/* Quick Presets */}
+              <div>
+                <label className="web-form-label">QUICK ALLOCATION SHORTCUTS</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginTop: '6px' }}>
+                  {[
+                    { label: '-100 Bags', val: -100 },
+                    { label: '-50 Bags', val: -50 },
+                    { label: 'Default (100 Bags)', absolute: 100 },
+                    { label: '+50 Bags', val: 50 },
+                    { label: '+100 Bags', val: 100 },
+                    { label: 'Set 0 (Out)', val: -getNumericStock(adjustModalProduct) }
+                  ].map((p, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        if (p.absolute !== undefined) {
+                          setAdjustAmount(String(p.absolute));
+                        } else {
+                          const base = parseInt(adjustAmount, 10) || getNumericStock(adjustModalProduct);
+                          setAdjustAmount(String(Math.max(0, base + p.val)));
+                        }
+                      }}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        color: p.val < 0 ? '#dc2626' : '#0f172a'
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setAdjustModalProduct(null)}
+                style={{
+                  padding: '11px 22px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                style={{
+                  padding: '11px 26px',
+                  borderRadius: '8px',
+                  background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
+                }}
+              >
+                Save Stock Quantity
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="panel-container">
@@ -562,16 +729,63 @@ export default function InventoryPanel({
                         </div>
                       </td>
 
-                      {/* Current Warehouse Stock */}
+                      {/* Current Warehouse Stock with Stepper Buttons */}
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            disabled={isLoading || stock <= 0}
+                            onClick={() => handleQuickAdd(p, -10)}
+                            style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              background: stock <= 0 ? '#f1f5f9' : '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: stock <= 0 ? 'not-allowed' : 'pointer',
+                              color: stock <= 0 ? '#94a3b8' : '#dc2626',
+                              fontWeight: 900
+                            }}
+                            title="Decrease stock by 10 bags"
+                          >
+                            <Minus size={13} />
+                          </button>
+
                           <span style={{
-                            fontSize: '1.25rem',
+                            fontSize: '1.2rem',
                             fontWeight: 900,
-                            color: isOutOfStock ? '#dc2626' : isLow ? '#d97706' : '#059669'
+                            color: isOutOfStock ? '#dc2626' : isLow ? '#d97706' : '#059669',
+                            minWidth: '42px',
+                            textAlign: 'center'
                           }}>
                             {stock.toLocaleString('en-IN')}
                           </span>
+
+                          <button
+                            type="button"
+                            disabled={isLoading}
+                            onClick={() => handleQuickAdd(p, 10)}
+                            style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              color: '#059669',
+                              fontWeight: 900
+                            }}
+                            title="Increase stock by 10 bags"
+                          >
+                            <Plus size={13} />
+                          </button>
+                          
                           <span style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 600 }}>bags</span>
                         </div>
                         {/* Stock Progress Bar */}
@@ -580,11 +794,11 @@ export default function InventoryPanel({
                           height: '5px',
                           borderRadius: '3px',
                           background: '#e2e8f0',
-                          marginTop: '4px',
+                          marginTop: '6px',
                           overflow: 'hidden'
                         }}>
                           <div style={{
-                            width: `${Math.min(100, (stock / 1500) * 100)}%`,
+                            width: `${Math.min(100, (stock / 1000) * 100)}%`,
                             height: '100%',
                             background: isOutOfStock ? '#dc2626' : isLow ? '#f59e0b' : '#10b981',
                             borderRadius: '3px'
@@ -615,15 +829,34 @@ export default function InventoryPanel({
                         </span>
                       </td>
 
-                      {/* Quick Restock Actions */}
+                      {/* Quick Increase / Decrease & Restock Actions */}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
+                          <button
+                            type="button"
+                            disabled={isLoading || stock < 50}
+                            onClick={() => handleQuickAdd(p, -50)}
+                            style={{
+                              padding: '5px 8px',
+                              borderRadius: '6px',
+                              border: '1px solid #fecaca',
+                              background: '#fef2f2',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              cursor: stock < 50 ? 'not-allowed' : 'pointer',
+                              color: stock < 50 ? '#94a3b8' : '#dc2626'
+                            }}
+                            title="Decrease stock by 50 bags"
+                          >
+                            -50
+                          </button>
+
                           <button
                             type="button"
                             disabled={isLoading}
                             onClick={() => handleQuickAdd(p, 50)}
                             style={{
-                              padding: '5px 9px',
+                              padding: '5px 8px',
                               borderRadius: '6px',
                               border: '1px solid #cbd5e1',
                               background: '#ffffff',
@@ -632,7 +865,7 @@ export default function InventoryPanel({
                               cursor: 'pointer',
                               color: '#0f172a'
                             }}
-                            title="Restock +50 Bags"
+                            title="Increase stock by +50 Bags"
                           >
                             +50
                           </button>
@@ -642,7 +875,7 @@ export default function InventoryPanel({
                             disabled={isLoading}
                             onClick={() => handleQuickAdd(p, 100)}
                             style={{
-                              padding: '5px 9px',
+                              padding: '5px 8px',
                               borderRadius: '6px',
                               border: '1px solid #a7f3d0',
                               background: '#ecfdf5',
@@ -651,7 +884,7 @@ export default function InventoryPanel({
                               cursor: 'pointer',
                               color: '#065f46'
                             }}
-                            title="Restock +100 Bags"
+                            title="Increase stock by +100 Bags"
                           >
                             +100
                           </button>
@@ -659,20 +892,20 @@ export default function InventoryPanel({
                           <button
                             type="button"
                             disabled={isLoading}
-                            onClick={() => handleQuickAdd(p, 500)}
+                            onClick={() => executeStockUpdate(p, 100, `Reset ${p.name} stock to default 100 bags`)}
                             style={{
-                              padding: '5px 9px',
+                              padding: '5px 8px',
                               borderRadius: '6px',
-                              border: '1px solid #bfdbfe',
-                              background: '#eff6ff',
+                              border: '1px solid #e2e8f0',
+                              background: '#f8fafc',
                               fontSize: '0.74rem',
-                              fontWeight: 700,
+                              fontWeight: 800,
                               cursor: 'pointer',
-                              color: '#1e40af'
+                              color: '#334155'
                             }}
-                            title="Restock +500 Bags (Full Truckload)"
+                            title="Reset to default 100 bags"
                           >
-                            +500
+                            = 100
                           </button>
 
                           <button
@@ -685,17 +918,17 @@ export default function InventoryPanel({
                             style={{
                               padding: '5px 9px',
                               borderRadius: '6px',
-                              border: '1px solid #e2e8f0',
-                              background: '#f8fafc',
+                              border: '1px solid #dc2626',
+                              background: '#dc2626',
                               fontSize: '0.74rem',
                               fontWeight: 700,
                               cursor: 'pointer',
-                              color: '#64748b',
+                              color: '#ffffff',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px'
                             }}
-                            title="Set Exact Custom Stock Quantity"
+                            title="Set Custom Stock Quantity"
                           >
                             <Edit3 size={12} />
                             <span>Edit</span>
@@ -711,128 +944,6 @@ export default function InventoryPanel({
         </div>
       </div>
 
-      {/* Manual Stock Adjustment Modal */}
-      {adjustModalProduct && (
-        <div className="modal-overlay" onClick={() => setAdjustModalProduct(null)}>
-          <div 
-            className="modal-card" 
-            style={{ maxWidth: '440px' }} 
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <div className="modal-title-box">
-                <h3 className="modal-title">Adjust Warehouse Stock</h3>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  {adjustModalProduct.name} ({adjustModalProduct.brand || 'Cement'})
-                </span>
-              </div>
-              <button 
-                type="button" 
-                className="modal-close-btn" 
-                onClick={() => setAdjustModalProduct(null)}
-              >
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleManualAdjustSubmit}>
-              <div className="modal-body" style={{ padding: '20px' }}>
-                <div style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '10px',
-                  padding: '14px',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px'
-                }}>
-                  <div style={{ width: '40px', height: '40px', borderRadius: '8px', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#dc2626' }}>
-                    <Boxes size={20} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>CURRENT INVENTORY</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>
-                      {getNumericStock(adjustModalProduct).toLocaleString('en-IN')} Bags
-                    </div>
-                  </div>
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">SET NEW EXACT STOCK QUANTITY (BAGS)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    className="web-form-input"
-                    value={adjustAmount}
-                    onChange={(e) => setAdjustAmount(e.target.value)}
-                    placeholder="Enter total available bags (e.g. 1200)"
-                    required
-                    style={{ fontSize: '1.1rem', fontWeight: 800 }}
-                  />
-                  <span style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                    Customers and agents see the updated stock right away.
-                  </span>
-                </div>
-
-                {/* Quick Add Buttons in Modal */}
-                <div style={{ marginTop: '14px' }}>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', display: 'block', marginBottom: '8px' }}>
-                    QUICK PRESETS:
-                  </span>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    {[
-                      { label: '+50 Bags', val: 50 },
-                      { label: '+100 Bags', val: 100 },
-                      { label: '+500 Bags', val: 500 },
-                      { label: 'Set 0 (Out)', val: -getNumericStock(adjustModalProduct) }
-                    ].map((p, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          const base = parseInt(adjustAmount, 10) || getNumericStock(adjustModalProduct);
-                          setAdjustAmount(String(Math.max(0, base + p.val)));
-                        }}
-                        style={{
-                          flex: 1,
-                          padding: '6px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          background: '#ffffff',
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="modal-footer" style={{ padding: '14px 20px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="btn-modal-cancel"
-                  onClick={() => setAdjustModalProduct(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-modal-submit"
-                  style={{ background: '#dc2626' }}
-                >
-                  Save Stock Quantity
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,11 +1,71 @@
 import React from 'react';
 
-// Reusable SVG Logo Component for Petra Cements
-export default function PetraLogoMark({ size = 24, className = "" }) {
+/**
+ * Reusable Logo & LogoMark Component for Petra Cements
+ * 
+ * Supports:
+ * - variant="mark" (default): Red capsule emblem with PETRA
+ * - variant="full": Complete brand logo with red capsule PETRA and CEMENTS below
+ */
+export default function PetraLogoMark({ 
+  size = 28, 
+  width, 
+  height, 
+  variant = 'mark', 
+  className = '', 
+  style = {},
+  alt = 'Petra Cements' 
+}) {
+  if (variant === 'full') {
+    const targetWidth = width || (size ? size * 2.45 : 180);
+    const targetHeight = height || 'auto';
+    return (
+      <img
+        src="/petra-logo.png"
+        alt={alt}
+        className={`petra-brand-logo-full ${className}`}
+        style={{
+          width: targetWidth,
+          height: targetHeight,
+          maxWidth: '100%',
+          objectFit: 'contain',
+          display: 'block',
+          ...style
+        }}
+      />
+    );
+  }
+
+  // Capsule emblem mark
+  const markWidth = width || (size ? size * 1.5 : 'auto');
+  const markHeight = height || size || 24;
+
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
-      <path d="M20 20H55C70 20 80 30 80 45C80 60 70 70 55 70H40V90H20V20Z" fill="currentColor" />
-      <path d="M40 38V52H52C56 52 60 49 60 45C60 41 56 38 52 38H40Z" fill="white" />
-    </svg>
+    <img
+      src="/petra-logo-mark.png"
+      alt={alt}
+      className={`petra-logo-mark ${className}`}
+      style={{
+        width: markWidth,
+        height: markHeight,
+        maxWidth: '100%',
+        objectFit: 'contain',
+        display: 'inline-block',
+        ...style
+      }}
+    />
+  );
+}
+
+export function PetraLogo({ width = 180, height = 'auto', className = '', style = {}, alt = 'Petra Cements Logo' }) {
+  return (
+    <PetraLogoMark 
+      variant="full" 
+      width={width} 
+      height={height} 
+      className={className} 
+      style={style} 
+      alt={alt} 
+    />
   );
 }

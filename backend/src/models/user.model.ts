@@ -1,5 +1,26 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface IShopAddress {
+  shopName?: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  pincode: string;
+}
+
+export interface IGstDetails {
+  gstNumber: string;
+  legalName?: string;
+}
+
+export interface IBankDetails {
+  accountNumber: string;
+  companyName: string;
+  bankName: string;
+  branchName: string;
+  ifscCode: string;
+}
+
 export interface IUser extends Document {
   _id: mongoose.Types.ObjectId;
   fullName: string;
@@ -14,9 +35,44 @@ export interface IUser extends Document {
   dailyVisits?: number;
   rating?: number;
   avatar?: string;
+  isDeleted?: boolean;
+  shopAddress?: IShopAddress | null;
+  gstDetails?: IGstDetails | null;
+  panNumber?: string;
+  bankDetails?: IBankDetails | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const shopAddressSchema = new Schema<IShopAddress>(
+  {
+    shopName: { type: String, trim: true, default: '' },
+    addressLine1: { type: String, trim: true, default: '' },
+    addressLine2: { type: String, trim: true, default: '' },
+    city: { type: String, trim: true, default: '' },
+    pincode: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const gstDetailsSchema = new Schema<IGstDetails>(
+  {
+    gstNumber: { type: String, trim: true, uppercase: true, default: '' },
+    legalName: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+const bankDetailsSchema = new Schema<IBankDetails>(
+  {
+    accountNumber: { type: String, trim: true, default: '' },
+    companyName: { type: String, trim: true, default: '' },
+    bankName: { type: String, trim: true, default: '' },
+    branchName: { type: String, trim: true, default: '' },
+    ifscCode: { type: String, trim: true, uppercase: true, default: '' },
+  },
+  { _id: false }
+);
 
 const userSchema = new Schema<IUser>(
   {
@@ -82,6 +138,28 @@ const userSchema = new Schema<IUser>(
     avatar: {
       type: String,
       default: '',
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    shopAddress: {
+      type: shopAddressSchema,
+      default: null,
+    },
+    gstDetails: {
+      type: gstDetailsSchema,
+      default: null,
+    },
+    panNumber: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: '',
+    },
+    bankDetails: {
+      type: bankDetailsSchema,
+      default: null,
     },
   },
   {

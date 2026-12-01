@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { 
+  ArrowLeft,
   User, 
   Lock, 
   Eye, 
@@ -89,8 +90,8 @@ export default function AgentLogin() {
           <div className="card-body">
             {/* Header Emblem & Title */}
             <div className="card-brand-header">
-              <div className="card-logo-emblem">
-                <PetraLogoMark size={32} />
+              <div className="card-logo-emblem" style={{ display: 'flex', justifyContent: 'center', marginBottom: '14px' }}>
+                <PetraLogoMark variant="full" width={180} />
               </div>
               <h2 className="card-title">Agent Login</h2>
               <span className="card-subtitle">Login with your agent credentials</span>
@@ -267,72 +268,6 @@ export default function AgentLogin() {
         </div>
       </div>
 
-      {/* Forgot Password Modal */}
-      {showForgotModal && (
-        <div className="modal-overlay" onClick={() => setShowForgotModal(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title-box">
-                <ShieldCheck size={20} style={{ color: '#dc2626' }} />
-                <h3 className="modal-title">Reset Agent Password</h3>
-              </div>
-              <button 
-                type="button" 
-                className="modal-close-btn"
-                onClick={() => setShowForgotModal(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              {!forgotSubmitted ? (
-                <form onSubmit={(e) => { e.preventDefault(); setForgotSubmitted(true); }}>
-                  <p className="modal-desc">
-                    Enter your Agent ID or registered mobile/email address to receive password recovery instructions from your admin supervisor.
-                  </p>
-                  <div className="form-group" style={{ marginBottom: '20px' }}>
-                    <label className="field-label">Agent ID or Corporate Email</label>
-                    <div className="input-container">
-                      <User size={18} className="input-icon-left" />
-                      <input
-                        type="text"
-                        required
-                        value={forgotEmail}
-                        onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="e.g. AG-10245 or agent@petracement.com"
-                        className="form-input"
-                      />
-                    </div>
-                  </div>
-
-                  <button type="submit" className="btn-primary-submit">
-                    <span>Send Recovery Instructions</span>
-                    <ArrowRight size={18} />
-                  </button>
-                </form>
-              ) : (
-                <div style={{ textAlign: 'center', padding: '12px 0' }}>
-                  <div style={{ width: '48px', height: '48px', background: '#f0fdf4', borderRadius: '50%', color: '#166534', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px auto' }}>
-                    <CheckCircle2 size={28} />
-                  </div>
-                  <h4 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '8px', color: '#0f172a' }}>Instructions Dispatched</h4>
-                  <p style={{ fontSize: '0.88rem', color: '#64748b', lineHeight: 1.5, marginBottom: '20px' }}>
-                    Recovery instructions have been sent to your supervisor for verification.
-                  </p>
-                  <button 
-                    type="button" 
-                    className="btn-demo-fill"
-                    onClick={() => setShowForgotModal(false)}
-                  >
-                    Back to Agent Login
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

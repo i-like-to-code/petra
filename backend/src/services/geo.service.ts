@@ -10,6 +10,8 @@ const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const MIN_REQUEST_GAP_MS = 1100;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 500;
+// Reject new lookups once this many are already waiting (e.g. a user dragging a map quickly)
+const MAX_PENDING_REQUESTS = 5;
 // Rough Tamil Nadu bounding box (lon/lat), used to bias search results towards the service area
 const TAMIL_NADU_VIEWBOX = '76.2,13.6,80.4,8.0';
 
@@ -28,6 +30,7 @@ export interface GeoAddress {
 const cache = new Map<string, { data: any; expires: number }>();
 let queue: Promise<unknown> = Promise.resolve();
 let lastRequestAt = 0;
+let pendingRequests = 0;
 
 function createHttpError(statusCode: number, message: string): Error & { statusCode: number } {
   return Object.assign(new Error(message), { statusCode });
@@ -53,10 +56,20 @@ async function nominatimFetch(path: string): Promise<any> {
     return res.json();
   };
 
+  if (pendingRequests >= MAX_PENDING_REQUESTS) {
+    throw createHttpError(429, 'Too many map lookups. Please wait a moment and try again.');
+  }
+
   // Chain onto the queue so only one request is in flight at a time
+  pendingRequests++;
   const result = queue.then(run, run);
   queue = result.catch(() => undefined);
-  const data = await result;
+  let data: any;
+  try {
+    data = await result;
+  } finally {
+    pendingRequests--;
+  }
 
   if (cache.size >= CACHE_MAX_ENTRIES) {
     const oldestKey = cache.keys().next().value;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Upload, Image as ImageIcon } from 'lucide-react';
+import { ArrowLeft, Upload, Image as ImageIcon, Plus, Check } from 'lucide-react';
 
 export default function AddModal({ 
   isOpen, 
@@ -11,7 +11,7 @@ export default function AddModal({
   // Product Fields
   const [name, setName] = useState('');
   const [brandName, setBrandName] = useState('UltraTech Cement');
-  const [stock, setStock] = useState('500 bags');
+  const [stock, setStock] = useState('100 bags');
   const [price, setPrice] = useState('₹410/bag');
   const [imagePreview, setImagePreview] = useState('/cements/ultratech-super-ppc.png');
   
@@ -95,12 +95,11 @@ export default function AddModal({
         price: price.startsWith('₹') ? price : `₹${price}/bag`,
         numericPrice: parseInt(price.replace(/[^0-9]/g, '')) || 400,
         status: 'In Stock',
-        image: imagePreview || '/petra_cement_bag.jpg',
+        image: imagePreview || '/cements/petra_cement_bag.jpg',
         specs: {
           packagingSize,
-          type: cementType,
+          cementType,
           packagingType,
-          brand: brandName,
           usage,
           color,
           features,
@@ -108,25 +107,28 @@ export default function AddModal({
           standard
         }
       });
+
       setName('');
     } else if (activeTab === 'categories') {
       if (!catName.trim()) return;
+
       onAddItem('categories', {
         id: Date.now(),
         name: catName,
+        count: '0 Products',
         standard: catStandard,
-        productsCount: 0,
-        active: true
+        status: 'Active'
       });
       setCatName('');
     } else if (activeTab === 'customers') {
       if (!custName.trim()) return;
+
       onAddItem('customers', {
         id: Date.now(),
-        initials: custName.substring(0, 2).toUpperCase(),
         name: custName,
         location: custLocation,
-        ordersCount: 1,
+        phone: phone || '+91 98765 43210',
+        ordersCount: 0,
         spent: '₹1.5L',
         status: 'Active'
       });
@@ -136,34 +138,50 @@ export default function AddModal({
     onClose();
   };
 
+  const tabLabels = {
+    products: 'Products Inventory',
+    categories: 'Brands & Categories',
+    customers: 'Customers Directory'
+  };
+
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div 
-        className="modal-card" 
-        style={{ maxWidth: activeTab === 'products' ? '680px' : '480px' }} 
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <div className="modal-title-box">
-            <h3 className="modal-title">
+    <div className="fullpage-panel">
+      {/* Top Bar */}
+      <div className="fullpage-topbar">
+        <button
+          type="button"
+          onClick={onClose}
+          className="fullpage-back-btn"
+        >
+          <ArrowLeft size={18} />
+          <span>Back to {tabLabels[activeTab] || 'Catalog Management'}</span>
+        </button>
+      </div>
+
+      <div className="fullpage-card">
+        <div className="fullpage-card-header">
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
               {activeTab === 'products' && 'Add New Cement Product & Specifications'}
               {activeTab === 'categories' && 'Add New Technical Cement Category'}
               {activeTab === 'customers' && 'Register New Customer Firm'}
             </h3>
+            <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+              {activeTab === 'products' && 'Publish a cement grade formulation with complete technical attributes to the mobile catalog'}
+              {activeTab === 'categories' && 'Register a cement category or BIS specification class'}
+              {activeTab === 'customers' && 'Register an authorized contractor firm or distributor account'}
+            </span>
           </div>
-          <button type="button" className="modal-close-btn" onClick={onClose}>
-            <X size={18} />
-          </button>
         </div>
 
-        <div className="modal-body" style={{ maxHeight: '80vh', overflowY: 'auto' }}>
-          <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit}>
+          <div className="fullpage-card-body" style={{ padding: '24px', display: 'grid', gap: '22px' }}>
             {/* Products Form */}
             {activeTab === 'products' && (
               <>
                 {/* Brand Selector Dropdown */}
                 <div className="web-form-group">
-                  <label className="web-form-label">MANUFACTURER BRAND (USER CATALOG)</label>
+                  <label className="web-form-label">MANUFACTURER BRAND (USER CATALOG) *</label>
                   <select 
                     className="web-form-select"
                     value={brandName}
@@ -175,31 +193,31 @@ export default function AddModal({
                     ))}
                     <option value="Petra Cement">Petra Cement (In-House)</option>
                   </select>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                    Select which partner brand catalogue this product appears under in the user mobile app.
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginTop: '4px' }}>
+                    Select which partner brand catalogue this product appears under in the mobile app.
                   </span>
                 </div>
 
                 {/* Image Selection & Preview */}
                 <div className="web-form-group">
                   <label className="web-form-label">PRODUCT BAG IMAGE</label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ width: '64px', height: '64px', borderRadius: '8px', overflow: 'hidden', background: '#ffffff', border: '1px solid #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px', background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <div style={{ width: '80px', height: '90px', borderRadius: '10px', overflow: 'hidden', background: '#ffffff', border: '1px solid #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '4px' }}>
                       {imagePreview ? (
-                        <img src={imagePreview} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={(e) => { e.target.src = '/petra_cement_bag.jpg'; }} />
+                        <img src={imagePreview} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'contain' }} onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }} />
                       ) : (
-                        <ImageIcon size={24} style={{ color: '#94a3b8' }} />
+                        <ImageIcon size={32} style={{ color: '#94a3b8' }} />
                       )}
                     </div>
                     <div style={{ flex: 1 }}>
-                      <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                        Choose bag preset or upload image:
+                      <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '6px' }}>
+                        Choose bag preset or upload custom image:
                       </label>
                       <select 
                         className="web-form-select"
                         value={imagePreview}
                         onChange={(e) => setImagePreview(e.target.value)}
-                        style={{ marginBottom: '8px' }}
+                        style={{ marginBottom: '10px' }}
                       >
                         {imagePresets.map((bg, idx) => (
                           <option key={idx} value={bg.src}>{bg.brand} - {bg.label}</option>
@@ -209,15 +227,15 @@ export default function AddModal({
                       <input 
                         type="file" 
                         accept="image/*" 
-                        id="product-img-upload" 
+                        id="product-img-upload-full" 
                         style={{ display: 'none' }}
                         onChange={handleImageChange}
                       />
                       <label 
-                        htmlFor="product-img-upload" 
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '6px', background: 'white', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                        htmlFor="product-img-upload-full" 
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '8px', background: 'white', border: '1px solid #cbd5e1', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', color: '#0f172a' }}
                       >
-                        <Upload size={13} /> Or Upload Custom File
+                        <Upload size={14} /> Upload Custom Photo
                       </label>
                     </div>
                   </div>
@@ -225,7 +243,7 @@ export default function AddModal({
 
                 <div className="form-grid-2col">
                   <div className="web-form-group">
-                    <label className="web-form-label">PRODUCT NAME</label>
+                    <label className="web-form-label">PRODUCT TITLE *</label>
                     <input 
                       type="text" 
                       required 
@@ -237,7 +255,7 @@ export default function AddModal({
                   </div>
 
                   <div className="web-form-group">
-                    <label className="web-form-label">CEMENT GRADE / TYPE</label>
+                    <label className="web-form-label">CEMENT GRADE / TYPE *</label>
                     <select 
                       className="web-form-select"
                       value={cementType}
@@ -255,7 +273,7 @@ export default function AddModal({
 
                 <div className="form-grid-2col">
                   <div className="web-form-group">
-                    <label className="web-form-label">PRICE PER BAG</label>
+                    <label className="web-form-label">PRICE PER BAG (₹) *</label>
                     <input 
                       type="text" 
                       className="web-form-input"
@@ -266,7 +284,7 @@ export default function AddModal({
                   </div>
 
                   <div className="web-form-group">
-                    <label className="web-form-label">INITIAL WAREHOUSE STOCK</label>
+                    <label className="web-form-label">INITIAL WAREHOUSE STOCK *</label>
                     <input 
                       type="text" 
                       className="web-form-input"
@@ -278,91 +296,93 @@ export default function AddModal({
                 </div>
 
                 {/* Cement Specification Fields */}
-                <h4 style={{ fontSize: '0.82rem', fontWeight: 800, color: '#dc2626', margin: '14px 0 10px 0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Technical Specifications
-                </h4>
+                <div style={{ marginTop: '10px', paddingTop: '16px', borderTop: '1px solid #f1f5f9' }}>
+                  <h4 style={{ fontSize: '0.85rem', fontWeight: 800, color: '#dc2626', margin: '0 0 14px 0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Technical Specifications
+                  </h4>
 
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">PACKAGING SIZE</label>
-                    <input 
-                      type="text" 
-                      className="web-form-input"
-                      placeholder="50 kg"
-                      value={packagingSize}
-                      onChange={(e) => setPackagingSize(e.target.value)}
-                    />
+                  <div className="form-grid-2col">
+                    <div className="web-form-group">
+                      <label className="web-form-label">PACKAGING SIZE</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="50 kg"
+                        value={packagingSize}
+                        onChange={(e) => setPackagingSize(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="web-form-group">
+                      <label className="web-form-label">PACKAGING TYPE</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="HDPE Sack Bag"
+                        value={packagingType}
+                        onChange={(e) => setPackagingType(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-grid-2col">
+                    <div className="web-form-group">
+                      <label className="web-form-label">USAGE / APPLICATION</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="Structural RCC, Slabs & Beams"
+                        value={usage}
+                        onChange={(e) => setUsage(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="web-form-group">
+                      <label className="web-form-label">COLOR</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="Light Grey"
+                        value={color}
+                        onChange={(e) => setColor(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-grid-2col">
+                    <div className="web-form-group">
+                      <label className="web-form-label">COMPRESSIVE STRENGTH</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="33+ MPa at 28 days"
+                        value={compressiveStrength}
+                        onChange={(e) => setCompressiveStrength(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="web-form-group">
+                      <label className="web-form-label">BIS STANDARD CODE</label>
+                      <input 
+                        type="text" 
+                        className="web-form-input"
+                        placeholder="IS 1489 (Part 1)"
+                        value={standard}
+                        onChange={(e) => setStandard(e.target.value)}
+                      />
+                    </div>
                   </div>
 
                   <div className="web-form-group">
-                    <label className="web-form-label">PACKAGING TYPE</label>
+                    <label className="web-form-label">KEY FEATURES</label>
                     <input 
                       type="text" 
                       className="web-form-input"
-                      placeholder="HDPE Sack Bag"
-                      value={packagingType}
-                      onChange={(e) => setPackagingType(e.target.value)}
+                      placeholder="Engineered particle distribution, low risk of cracking"
+                      value={features}
+                      onChange={(e) => setFeatures(e.target.value)}
                     />
                   </div>
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">USAGE / APPLICATION</label>
-                    <input 
-                      type="text" 
-                      className="web-form-input"
-                      placeholder="Structural RCC, Slabs & Beams"
-                      value={usage}
-                      onChange={(e) => setUsage(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">COLOR</label>
-                    <input 
-                      type="text" 
-                      className="web-form-input"
-                      placeholder="Light Grey"
-                      value={color}
-                      onChange={(e) => setColor(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-grid-2col">
-                  <div className="web-form-group">
-                    <label className="web-form-label">COMPRESSIVE STRENGTH</label>
-                    <input 
-                      type="text" 
-                      className="web-form-input"
-                      placeholder="33+ MPa at 28 days"
-                      value={compressiveStrength}
-                      onChange={(e) => setCompressiveStrength(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="web-form-group">
-                    <label className="web-form-label">BIS STANDARD CODE</label>
-                    <input 
-                      type="text" 
-                      className="web-form-input"
-                      placeholder="IS 1489 (Part 1)"
-                      value={standard}
-                      onChange={(e) => setStandard(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="web-form-group">
-                  <label className="web-form-label">KEY FEATURES</label>
-                  <input 
-                    type="text" 
-                    className="web-form-input"
-                    placeholder="Engineered particle distribution, low risk of cracking"
-                    value={features}
-                    onChange={(e) => setFeatures(e.target.value)}
-                  />
                 </div>
               </>
             )}
@@ -371,7 +391,7 @@ export default function AddModal({
             {activeTab === 'categories' && (
               <>
                 <div className="web-form-group">
-                  <label className="web-form-label">CATEGORY NAME</label>
+                  <label className="web-form-label">CATEGORY NAME *</label>
                   <input 
                     type="text" 
                     required 
@@ -398,7 +418,7 @@ export default function AddModal({
             {activeTab === 'customers' && (
               <>
                 <div className="web-form-group">
-                  <label className="web-form-label">CUSTOMER / FIRM NAME</label>
+                  <label className="web-form-label">CUSTOMER / FIRM NAME *</label>
                   <input 
                     type="text" 
                     required 
@@ -409,7 +429,7 @@ export default function AddModal({
                   />
                 </div>
                 <div className="web-form-group">
-                  <label className="web-form-label">PHONE NUMBER</label>
+                  <label className="web-form-label">PHONE NUMBER *</label>
                   <input 
                     type="text" 
                     className="web-form-input"
@@ -418,7 +438,7 @@ export default function AddModal({
                   />
                 </div>
                 <div className="web-form-group">
-                  <label className="web-form-label">LOCATION HUB</label>
+                  <label className="web-form-label">LOCATION HUB *</label>
                   <select 
                     className="web-form-select"
                     value={custLocation}
@@ -433,12 +453,41 @@ export default function AddModal({
                 </div>
               </>
             )}
+          </div>
 
-            <button type="submit" className="btn-primary-submit" style={{ marginTop: '20px' }}>
-              <span>Submit & Save to Catalog</span>
+          <div style={{ padding: '18px 24px', borderTop: '1px solid #f1f5f9', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                padding: '11px 22px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#475569',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              Cancel
             </button>
-          </form>
-        </div>
+            <button
+              type="submit"
+              style={{
+                padding: '11px 26px',
+                borderRadius: '8px',
+                background: 'var(--petra-gradient, linear-gradient(135deg, #dc2626 0%, #ea580c 100%))',
+                color: '#ffffff',
+                fontWeight: 700,
+                border: 'none',
+                cursor: 'pointer',
+                boxShadow: '0 2px 6px rgba(220, 38, 38, 0.3)'
+              }}
+            >
+              Submit & Save to Catalog
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Package, 
   Search, 
@@ -12,6 +12,8 @@ import {
   X,
   Layers,
   Award,
+  Upload,
+  Save,
   Power,
   ToggleLeft,
   ToggleRight,
@@ -20,6 +22,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import adminApi from '../services/api';
+import ConfirmModal from './ConfirmModal';
 
 // Helper: Robust product visibility check
 const checkProductIsLive = (p) => {
@@ -45,6 +48,7 @@ export default function ProductsPanel({
   const [selectedType, setSelectedType] = useState('All');
   const [selectedSpecProduct, setSelectedSpecProduct] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
   const [typeStatuses, setTypeStatuses] = useState({
     'PPC': true,
     'OPC': true,
@@ -53,6 +57,52 @@ export default function ProductsPanel({
     'Composite': true
   });
   const [actionNotice, setActionNotice] = useState(null);
+
+  const fileInputRef = useRef(null);
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (!file.type.startsWith('image/')) {
+        alert('Please select an image file (PNG, JPG, WebP, etc.)');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setEditingProduct(prev => ({
+          ...prev,
+          image: reader.result
+        }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleCementTypeChange = (newType) => {
+    const matched = CEMENT_TYPE_OPTIONS.find(c => c.value === newType);
+    setEditingProduct(prev => ({
+      ...prev,
+      specs: {
+        ...(prev.specs || {}),
+        type: newType,
+        standard: matched ? matched.standard : (prev.specs?.standard || 'IS 1489 (Part 1)')
+      }
+    }));
+  };
+
+
+
+  // All standardized Cement Types with corresponding BIS Standards
+  const CEMENT_TYPE_OPTIONS = [
+    { value: 'PPC (Pozzolana Portland Cement)', label: 'PPC (Pozzolana Portland Cement)', standard: 'IS 1489 (Part 1)' },
+    { value: 'OPC 53 Grade', label: 'OPC 53 Grade (High Strength Ordinary Portland)', standard: 'IS 12269' },
+    { value: 'OPC 43 Grade', label: 'OPC 43 Grade (General Structural)', standard: 'IS 8112' },
+    { value: 'PSC (Portland Slag Cement)', label: 'PSC (Portland Slag Cement)', standard: 'IS 455' },
+    { value: 'Super Structural Cement', label: 'Super Structural Cement (60+ MPa)', standard: 'IS 12269 / Special' },
+    { value: 'Water Repellent Advanced Cement', label: 'Water Repellent Advanced Cement', standard: 'IS 1489' },
+    { value: 'White & Architectural Cement', label: 'White & Architectural Cement', standard: 'IS 8042' },
+    { value: 'Composite Slag Cement', label: 'Composite Slag Cement', standard: 'IS 455' },
+  ];
 
   // Bag image presets for easy selection in Edit modal
   const bagPresets = [
@@ -191,14 +241,34 @@ export default function ProductsPanel({
     if (!editingProduct) return;
 
     const matchedBrand = brands.find(b => b.name === editingProduct.brandName || b.id === editingProduct.brandId);
+    const brandName = matchedBrand ? matchedBrand.name : (editingProduct.brandName || editingProduct.specs?.brand || 'Petra Cement');
+    const brandId = matchedBrand ? matchedBrand.id : (editingProduct.brandId || 'custom');
+
+    const numPrice = Number(editingProduct.numericPrice) || parseInt(String(editingProduct.price).replace(/[^0-9]/g, '')) || 400;
+    const numStock = typeof editingProduct.stock === 'number' 
+      ? editingProduct.stock 
+      : (parseInt(String(editingProduct.stock || '0').replace(/[^0-9]/g, ''), 10) || 0);
+
+    const cementType = editingProduct.specs?.type || 'PPC (Pozzolana Portland Cement)';
 
     const updated = {
       ...editingProduct,
-      brandId: matchedBrand ? matchedBrand.id : (editingProduct.brandId || 'custom'),
-      brandName: matchedBrand ? matchedBrand.name : (editingProduct.brandName || editingProduct.specs?.brand || 'Petra Cement'),
+      name: editingProduct.name.trim(),
+      subtitle: (editingProduct.subtitle || '').trim(),
+      brandId,
+      brandName,
+      brand: brandName,
+      numericPrice: numPrice,
+      price: `₹${numPrice}/bag`,
+      stock: `${numStock} bags`,
+      status: numStock <= 0 ? 'Out' : (editingProduct.status === 'inactive' ? 'inactive' : 'In Stock'),
+      image: editingProduct.image || '/cements/ultratech-super-ppc.png',
       specs: {
-        ...editingProduct.specs,
-        brand: matchedBrand ? matchedBrand.name : (editingProduct.brandName || 'Petra Cement')
+        ...(editingProduct.specs || {}),
+        brand: brandName,
+        type: cementType,
+        packagingSize: editingProduct.specs?.packagingSize || '50 kg',
+        standard: editingProduct.specs?.standard || 'IS 1489 (Part 1)'
       }
     };
 
@@ -209,16 +279,29 @@ export default function ProductsPanel({
     }
 
     setEditingProduct(null);
+    triggerNotice(`Product "${updated.name}" updated successfully!`);
   };
 
   const handleDelete = (id, name) => {
-    if (window.confirm(`Are you sure you want to remove "${name}" from the catalog?`)) {
-      if (onDeleteProduct) {
-        onDeleteProduct(id);
-      } else {
-        setProducts(products.filter(p => p.id !== id));
+    setConfirmDialog({
+      title: `Are you sure you want to delete ${name}?`,
+      itemName: name,
+      confirmText: 'Yes',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          if (onDeleteProduct) {
+            await onDeleteProduct(id);
+          } else {
+            setProducts(products.filter(p => p.id !== id));
+          }
+          triggerNotice(`Product "${name}" deleted from catalog.`);
+        } catch (err) {
+          console.error('Delete product error:', err);
+        }
       }
-    }
+    });
   };
 
   // Helper for brand badge color
@@ -563,7 +646,7 @@ export default function ProductsPanel({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                           <div className="product-image-thumbnail">
                             {prod.image ? (
-                              <img src={prod.image} alt={prod.name} className="prod-img" onError={(e) => { e.target.src = '/petra_cement_bag.jpg'; }} />
+                              <img src={prod.image} alt={prod.name} className="prod-img" onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }} />
                             ) : (
                               <div className="prod-img-fallback">
                                 <Package size={22} />
@@ -627,7 +710,7 @@ export default function ProductsPanel({
                         <div style={{ fontWeight: 800, color: '#dc2626', fontSize: '1rem', letterSpacing: '-0.01em' }}>
                           {prod.price}
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Incl. GST (50kg)</div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Excl. GST (50kg)</div>
                       </td>
 
                       {/* INDIVIDUAL PRODUCT ON / OFF TOGGLE SWITCH */}
@@ -668,7 +751,14 @@ export default function ProductsPanel({
                           <button 
                             className="btn-action-edit"
                             title="Edit Product, Brand & Price"
-                            onClick={() => setEditingProduct(JSON.parse(JSON.stringify(prod)))}
+                            onClick={() => {
+                            const cloned = JSON.parse(JSON.stringify(prod));
+                            if (!cloned.specs) cloned.specs = {};
+                            if (!cloned.specs.type) cloned.specs.type = cloned.name;
+                            if (!cloned.specs.standard) cloned.specs.standard = 'IS 1489 (Part 1)';
+                            if (!cloned.specs.packagingSize) cloned.specs.packagingSize = '50 kg';
+                            setEditingProduct(cloned);
+                          }}
                           >
                             <Edit3 size={13} />
                             <span>Edit</span>
@@ -704,48 +794,87 @@ export default function ProductsPanel({
       {/* EDIT PRODUCT MODAL */}
       {editingProduct && (
         <div className="modal-overlay" onClick={() => setEditingProduct(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '640px' }}>
+          <div 
+            className="modal-card" 
+            onClick={(e) => e.stopPropagation()} 
+            style={{ maxWidth: '640px', width: '92%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+          >
             <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Edit3 size={18} style={{ color: '#dc2626' }} />
-                Edit Cement Product
-              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#fee2e2', color: '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Edit3 size={18} />
+                </div>
+                <div>
+                  <h3 className="modal-title" style={{ margin: 0, fontSize: '1.15rem' }}>
+                    Edit Cement Product
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    Update catalog pricing, warehouse stock, BIS specs & visuals
+                  </span>
+                </div>
+              </div>
               <button 
+                type="button" 
+                className="modal-close-btn" 
                 onClick={() => setEditingProduct(null)}
-                style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer' }}
+                title="Close"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleEditSave} style={{ padding: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Product Title *</label>
+            <form onSubmit={handleEditSave} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, padding: '20px 24px' }}>
+                {/* Product Name */}
+                <div className="web-form-group">
+                  <label className="web-form-label" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#334155', marginBottom: '6px' }}>
+                    Product Title / Name *
+                  </label>
                   <input
                     type="text"
                     required
-                    value={editingProduct.name}
+                    className="web-input"
+                    value={editingProduct.name || ''}
                     onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                    placeholder="e.g. Portland Pozzolana Cement"
                     style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                {/* Subtitle */}
+                <div className="web-form-group">
+                  <label className="web-form-label" style={{ fontWeight: 700, fontSize: '0.82rem', color: '#334155', marginBottom: '6px' }}>
+                    Subtitle / Application Notes
+                  </label>
+                  <input
+                    type="text"
+                    className="web-input"
+                    value={editingProduct.subtitle || ''}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, subtitle: e.target.value })}
+                    placeholder="e.g. High Durability PPC with Engineered Particle Distribution"
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                  />
+                </div>
+
+                {/* 2-Col: Brand & Cement Type */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Brand</label>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Manufacturer Brand *
+                    </label>
                     <select
-                      value={editingProduct.brandName || editingProduct.brand}
+                      value={editingProduct.brandName || editingProduct.brand || ''}
                       onChange={(e) => {
                         const bName = e.target.value;
                         const matched = brands.find(b => b.name === bName);
                         setEditingProduct({
                           ...editingProduct,
                           brandName: bName,
+                          brand: bName,
                           brandId: matched ? matched.id : editingProduct.brandId
                         });
                       }}
-                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff' }}
                     >
                       {brands.map(b => (
                         <option key={b.id} value={b.name}>{b.name}</option>
@@ -754,44 +883,216 @@ export default function ProductsPanel({
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Price per Bag (₹) *</label>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Cement Type & Grade *
+                    </label>
+                    <select
+                      value={editingProduct.specs?.type || 'PPC (Pozzolana Portland Cement)'}
+                      onChange={(e) => handleCementTypeChange(e.target.value)}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff' }}
+                    >
+                      {CEMENT_TYPE_OPTIONS.map((c, idx) => (
+                        <option key={idx} value={c.value}>{c.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* 2-Col: Price & Stock */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Price per 50kg Bag (₹) *
+                    </label>
                     <input
                       type="number"
                       required
-                      value={editingProduct.numericPrice || parseInt(String(editingProduct.price).replace(/[^0-9]/g, '')) || 400}
-                      onChange={(e) => setEditingProduct({ ...editingProduct, price: `₹${e.target.value}/bag`, numericPrice: parseInt(e.target.value) || 0 })}
+                      min="1"
+                      value={editingProduct.numericPrice ?? parseInt(String(editingProduct.price || '410').replace(/[^0-9]/g, '')) ?? 410}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10) || 0;
+                        setEditingProduct({ 
+                          ...editingProduct, 
+                          numericPrice: val, 
+                          price: `₹${val}/bag` 
+                        });
+                      }}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Warehouse Stock (Bags) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      value={typeof editingProduct.stock === 'number' 
+                        ? editingProduct.stock 
+                        : (parseInt(String(editingProduct.stock || '100').replace(/[^0-9]/g, ''), 10) || 0)}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10) || 0;
+                        setEditingProduct({ 
+                          ...editingProduct, 
+                          stock: `${val} bags` 
+                        });
+                      }}
                       style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Cement Image Preset</label>
-                  <select
-                    value={editingProduct.image}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, image: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                  >
-                    {bagPresets.map((bg, idx) => (
-                      <option key={idx} value={bg.src}>{bg.brand} - {bg.label}</option>
-                    ))}
-                  </select>
+                {/* 2-Col: BIS Standard & Packaging */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      BIS Standard Code
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.specs?.standard || 'IS 1489 (Part 1)'}
+                      onChange={(e) => setEditingProduct({
+                        ...editingProduct,
+                        specs: { ...(editingProduct.specs || {}), standard: e.target.value }
+                      })}
+                      placeholder="e.g. IS 1489 (Part 1) or IS 12269"
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Packaging Size
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.specs?.packagingSize || '50 kg'}
+                      onChange={(e) => setEditingProduct({
+                        ...editingProduct,
+                        specs: { ...(editingProduct.specs || {}), packagingSize: e.target.value }
+                      })}
+                      placeholder="e.g. 50 kg"
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Product Bag Image Selector & Upload */}
+                <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginTop: '6px' }}>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#1e293b', marginBottom: '10px' }}>
+                    Cement Bag Product Visual
+                  </label>
+                  
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    {/* Thumbnail preview */}
+                    <div style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '8px',
+                      background: '#fff',
+                      border: '1px solid #cbd5e1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                      flexShrink: 0
+                    }}>
+                      {editingProduct.image ? (
+                        <img 
+                          src={editingProduct.image} 
+                          alt="Bag Preview" 
+                          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                          onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                        />
+                      ) : (
+                        <Package size={28} style={{ color: '#94a3b8' }} />
+                      )}
+                    </div>
+
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <div>
+                        <select
+                          value={editingProduct.image || ''}
+                          onChange={(e) => setEditingProduct({ ...editingProduct, image: e.target.value })}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.82rem', background: '#fff' }}
+                        >
+                          <option value="">-- Choose Bag Preset Image --</option>
+                          {bagPresets.map((bg, idx) => (
+                            <option key={idx} value={bg.src}>{bg.brand} - {bg.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={handleImageUpload}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            background: '#ffffff',
+                            color: '#334155',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Upload size={13} />
+                          <span>Upload Custom Bag Image</span>
+                        </button>
+                        <span style={{ fontSize: '0.72rem', color: '#64748b' }}>PNG, JPG or WebP</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              {/* Modal Footer */}
+              <div style={{
+                padding: '16px 24px',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                gap: '12px',
+                background: '#f8fafc'
+              }}>
                 <button
                   type="button"
                   onClick={() => setEditingProduct(null)}
-                  style={{ padding: '9px 18px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer' }}
+                  style={{
+                    padding: '9px 18px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#475569',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer'
+                  }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   className="btn-quick-action"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                 >
-                  Save Changes
+                  <Save size={15} />
+                  <span>Save Changes</span>
                 </button>
               </div>
             </form>
@@ -802,37 +1103,197 @@ export default function ProductsPanel({
       {/* TECH SPECS MODAL */}
       {selectedSpecProduct && (
         <div className="modal-overlay" onClick={() => setSelectedSpecProduct(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '580px' }}>
+          <div 
+            className="modal-card" 
+            onClick={(e) => e.stopPropagation()} 
+            style={{ maxWidth: '620px', width: '92%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+          >
             <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
-                Technical Data Sheet - {selectedSpecProduct.name}
-              </h3>
-              <button onClick={() => setSelectedSpecProduct(null)} style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}>
-                <X size={18} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <FileText size={18} />
+                </div>
+                <div>
+                  <h3 className="modal-title" style={{ margin: 0, fontSize: '1.15rem' }}>
+                    Technical Specifications
+                  </h3>
+                  <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    Official Bureau of Indian Standards (BIS) & Engineering Data Sheet
+                  </span>
+                </div>
+              </div>
+              <button 
+                type="button" 
+                className="modal-close-btn" 
+                onClick={() => setSelectedSpecProduct(null)}
+                title="Close"
+              >
+                <X size={16} />
               </button>
             </div>
-            <div style={{ padding: '20px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px' }}>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>STANDARD:</span>
-                  <div style={{ fontWeight: 800, color: '#0f172a' }}>{selectedSpecProduct.specs?.standard || 'IS 1489 Part 1'}</div>
+
+            <div className="modal-body" style={{ overflowY: 'auto', flex: 1, padding: '20px 24px' }}>
+              {/* Product Info Banner */}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '14px',
+                background: '#f8fafc',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+                marginBottom: '18px'
+              }}>
+                <div style={{
+                  width: '60px',
+                  height: '60px',
+                  borderRadius: '8px',
+                  background: '#fff',
+                  border: '1px solid #cbd5e1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0
+                }}>
+                  {selectedSpecProduct.image ? (
+                    <img 
+                      src={selectedSpecProduct.image} 
+                      alt={selectedSpecProduct.name} 
+                      style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                      onError={(e) => { e.target.src = '/cements/petra_cement_bag.jpg'; }}
+                    />
+                  ) : (
+                    <Package size={26} style={{ color: '#94a3b8' }} />
+                  )}
                 </div>
-                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px' }}>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>COMPRESSIVE STRENGTH:</span>
-                  <div style={{ fontWeight: 800, color: '#0f172a' }}>{selectedSpecProduct.specs?.compressiveStrength || '33+ MPa'}</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                    {selectedSpecProduct.name}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
+                    {selectedSpecProduct.brandName || selectedSpecProduct.specs?.brand || 'Petra Cement'} • {selectedSpecProduct.price || '₹410/bag'}
+                  </div>
                 </div>
-                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px' }}>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>FORMULATION TYPE:</span>
-                  <div style={{ fontWeight: 800, color: '#0f172a' }}>{selectedSpecProduct.specs?.type || selectedSpecProduct.name}</div>
+                <div>
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.74rem',
+                    fontWeight: 800,
+                    background: checkProductIsLive(selectedSpecProduct) ? '#dcfce7' : '#fee2e2',
+                    color: checkProductIsLive(selectedSpecProduct) ? '#15803d' : '#b91c1c'
+                  }}>
+                    {checkProductIsLive(selectedSpecProduct) ? '● Live on App' : '○ Turned OFF'}
+                  </span>
                 </div>
-                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px' }}>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>PACKAGING:</span>
-                  <div style={{ fontWeight: 800, color: '#0f172a' }}>{selectedSpecProduct.specs?.packagingSize || '50 kg'} HDPE Bag</div>
+              </div>
+
+              {/* Specifications 2x2 Grid */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    BIS Standard Code
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', marginTop: '4px' }}>
+                    {selectedSpecProduct.specs?.standard || 'IS 1489 (Part 1)'}
+                  </div>
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Compressive Strength (28 Days)
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', marginTop: '4px' }}>
+                    {selectedSpecProduct.specs?.compressiveStrength || (selectedSpecProduct.name?.includes('53') ? '53+ MPa' : '33+ MPa')}
+                  </div>
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Formulation Category
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', marginTop: '4px' }}>
+                    {selectedSpecProduct.specs?.type || selectedSpecProduct.name}
+                  </div>
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Packaging Specification
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', marginTop: '4px' }}>
+                    {selectedSpecProduct.specs?.packagingSize || '50 kg'} HDPE Moisture-Proof Sack Bag
+                  </div>
+                </div>
+              </div>
+
+              {/* Recommended Application & Engineering Features */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Recommended Applications & Structural Usage
+                  </div>
+                  <div style={{ fontWeight: 600, color: '#334155', fontSize: '0.86rem', marginTop: '4px', lineHeight: '1.4' }}>
+                    {selectedSpecProduct.specs?.usage || selectedSpecProduct.subtitle || 'Structural RCC, Foundations, High-Rise Slabs, Beams & Columns, General Brick Masonry & Plastering'}
+                  </div>
+                </div>
+
+                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Key Engineering Features
+                  </div>
+                  <div style={{ fontWeight: 600, color: '#334155', fontSize: '0.86rem', marginTop: '4px', lineHeight: '1.4' }}>
+                    {selectedSpecProduct.specs?.features || 'Engineered particle size distribution, low risk of micro-cracking, superior impermeability against chemical corrosion, and low heat hydration.'}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Modal Footer */}
+            <div style={{
+              padding: '16px 24px',
+              borderTop: '1px solid #e2e8f0',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              background: '#f8fafc'
+            }}>
+              <button
+                type="button"
+                onClick={() => setSelectedSpecProduct(null)}
+                style={{
+                  padding: '9px 20px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#334155',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Close Data Sheet
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {/* Centered Confirmation Modal */}
+      {confirmDialog && (
+        <ConfirmModal
+          isOpen={!!confirmDialog}
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          itemName={confirmDialog.itemName}
+          confirmText={confirmDialog.confirmText}
+          variant={confirmDialog.variant || 'danger'}
+          onConfirm={confirmDialog.onConfirm}
+          onClose={() => setConfirmDialog(null)}
+        />
       )}
     </div>
   );

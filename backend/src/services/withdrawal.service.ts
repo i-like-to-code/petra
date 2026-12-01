@@ -3,6 +3,7 @@ import { Commission } from '../models/commission.model';
 import { Order } from '../models/order.model';
 import { User } from '../models/user.model';
 import { Withdrawal, IWithdrawal } from '../models/withdrawal.model';
+import { serializeBusinessProfile } from '../utils/business-profile';
 
 function createHttpError(statusCode: number, message: string): Error & { statusCode: number } {
   return Object.assign(new Error(message), { statusCode });
@@ -70,11 +71,20 @@ export class WithdrawalService {
   async listForAdmin(status?: string) {
     const query: any = {};
     if (status === 'Pending' || status === 'Approved' || status === 'Rejected') query.status = status;
-    const list = await Withdrawal.find(query).populate('agentId', 'fullName email phone city').sort({ createdAt: -1 });
+    const list = await Withdrawal.find(query)
+      .populate('agentId', 'fullName email phone city shopAddress gstDetails panNumber bankDetails')
+      .sort({ createdAt: -1 });
     return list.map((w: any) => ({
       id: w._id.toString(),
       agent: w.agentId
-        ? { id: w.agentId._id.toString(), fullName: w.agentId.fullName, email: w.agentId.email, phone: w.agentId.phone, city: w.agentId.city || '' }
+        ? {
+            id: w.agentId._id.toString(),
+            fullName: w.agentId.fullName,
+            email: w.agentId.email,
+            phone: w.agentId.phone,
+            city: w.agentId.city || '',
+            ...serializeBusinessProfile(w.agentId),
+          }
         : null,
       amount: w.amount,
       orderCount: w.commissionIds.length,
